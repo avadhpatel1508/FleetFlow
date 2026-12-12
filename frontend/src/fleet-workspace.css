@@ -35,7 +35,6 @@
   padding: clamp(24px, 3.4vw, 54px);
 }
 
-.fleet-dashboard { --primary: #a3edcb; }
 .fleet-mobile-bar, .fleet-sidebar .fleet-menu-close { display: none; }
 
 .fleet-skip {

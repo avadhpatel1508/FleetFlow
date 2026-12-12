@@ -37,7 +37,7 @@ export default function Layout({ children }) {
                         <Menu size={21} aria-hidden="true" />
                     </button>
                 </header>
-                <main id="main-content" tabIndex={-1} className={pathname === '/' ? 'fleet-content fleet-dashboard' : 'fleet-content ops-page'}>
+                <main id="main-content" tabIndex={-1} className="fleet-content ops-page">
                     {children}
                 </main>
             </div>

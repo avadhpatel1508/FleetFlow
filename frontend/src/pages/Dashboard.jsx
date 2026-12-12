@@ -1,310 +1,304 @@
-import React, { useEffect } from 'react';
+import { useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { motion as Motion } from 'framer-motion';
-import {
-    Truck, SearchCheck, Clock, Package,
-    Users, DollarSign, Activity, ShieldAlert, Wrench, TrendingUp
-} from 'lucide-react';
-import {
-    BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell
-} from 'recharts';
+import { Activity, ArrowUpRight, CircleDollarSign, LayoutDashboard, Package, ShieldAlert, Truck, Users, Wrench } from 'lucide-react';
+import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Link, Navigate } from 'react-router-dom';
 import api from '../services/api';
 import { useAuth, useSocket } from '../context/contexts';
-import { Navigate } from 'react-router-dom';
 import usePageTitle from '../hooks/usePageTitle';
-import TruckLoader from '../components/TruckLoader';
+import './Dashboard.css';
 
-// ------- KPI Card -------
-const DashboardCard = (props) => {
-    const { title, value, icon: Icon, color, sub, delay } = props;
+const EVENT_ICONS = { trip: Truck, incident: ShieldAlert, maintenance: Wrench };
+const DASHBOARD_QUERIES = new Set(['kpis', 'activity', 'recent-trips', 'weekly-trips']);
+const DASHBOARD_EVENTS = ['vehicleUpdated', 'vehicleCreated', 'tripCreated', 'tripUpdated', 'incidentCreated', 'incidentDeleted', 'driverCreated', 'driverDeleted'];
+const numberFormat = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
+const currencyFormat = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD', maximumFractionDigits: 2 });
+const shortDate = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
+const longDate = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+const relativeTime = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto', style: 'short' });
+
+const displayNumber = (value) => value == null ? '—' : numberFormat.format(value);
+
+function activityTime(value) {
+    const minutes = Math.round((new Date(value).getTime() - Date.now()) / 60000);
+    if (!Number.isFinite(minutes)) return '—';
+    if (Math.abs(minutes) < 60) return relativeTime.format(minutes, 'minute');
+    const hours = Math.round(minutes / 60);
+    if (Math.abs(hours) < 24) return relativeTime.format(hours, 'hour');
+    return relativeTime.format(Math.round(hours / 24), 'day');
+}
+
+function getWeekDays(today) {
+    const start = new Date(today);
+    start.setHours(0, 0, 0, 0);
+    start.setDate(start.getDate() - 6);
+    return Array.from({ length: 7 }, (_, index) => {
+        const day = new Date(start);
+        day.setDate(day.getDate() + index);
+        return day;
+    });
+}
+
+function PanelMessage({ query, empty }) {
+    if (query.isPending) return <p className="dashboard-message" role="status">Loading…</p>;
+    if (query.isError) {
+        return (
+            <div className="dashboard-message" role="alert">
+                <p>This section could not load.</p>
+                <button className="fleet-button fleet-button-secondary btn btn--secondary" type="button" onClick={() => query.refetch()}>
+                    Try again
+                </button>
+            </div>
+        );
+    }
+    return empty ? <p className="dashboard-message">{empty}</p> : null;
+}
+
+function FleetMetrics({ kpis }) {
+    const metrics = [
+        { label: 'Pending cargo', value: kpis?.pendingCargo == null ? '—' : `${displayNumber(kpis.pendingCargo)} kg`, note: 'Draft and dispatched trips', icon: Package },
+        { label: 'Registered drivers', value: displayNumber(kpis?.activeDrivers), note: 'Active driver records', icon: Users },
+        { label: 'Vehicles in shop', value: displayNumber(kpis?.maintenanceAlerts), note: 'Unavailable for dispatch', icon: Wrench },
+        { label: 'Trip revenue', value: kpis?.totalRevenue == null ? '—' : currencyFormat.format(kpis.totalRevenue), note: 'Completed trips', icon: CircleDollarSign },
+    ];
     return (
-    <Motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay, duration: 0.4 }}
-        className="group bg-gradient-to-br from-[var(--bg-panel)] to-[var(--bg-hover)] rounded-2xl border border-white/10 p-6 flex items-start justify-between hover:border-white/20 transition-all duration-300 hover:shadow-xl hover:shadow-indigo-500/10 cursor-pointer"
-    >
-        <div className="flex-1 min-w-0">
-            <p className="text-slate-400 text-xs font-semibold uppercase tracking-wider mb-2">{title}</p>
-            <h3 className="text-2xl sm:text-3xl font-bold bg-gradient-primary mb-2 break-words">{value}</h3>
-            {sub && <p className="text-xs text-slate-500">{sub}</p>}
-        </div>
-        <div className={`p-4 rounded-xl flex items-center justify-center flex-shrink-0 group-hover:scale-110 transition-transform duration-300 ${color}`}>
-            <Icon className="w-6 h-6" />
-        </div>
-    </Motion.div>
+        <dl className="dashboard-metrics" aria-label="Fleet metrics">
+            {metrics.map(metric => {
+                const { label, value, note, icon: Icon } = metric;
+                return (
+                    <div key={label} className="dashboard-metric">
+                        <dt><Icon size={17} strokeWidth={1.7} aria-hidden="true" />{label}</dt>
+                        <dd><strong>{value}</strong><span>{note}</span></dd>
+                    </div>
+                );
+            })}
+        </dl>
     );
-};
+}
 
-// ------- Activity Color Map -------
-const COLOR_MAP = {
-    emerald: 'bg-emerald-500/20 text-emerald-400 border-emerald-500/20',
-    indigo: 'bg-indigo-500/20 text-indigo-400 border-indigo-500/20',
-    rose: 'bg-rose-500/20 text-rose-400 border-rose-500/20',
-    amber: 'bg-amber-500/20 text-amber-400 border-amber-500/20',
-    sky: 'bg-sky-500/20 text-sky-400 border-sky-500/20',
-    slate: 'bg-slate-700/50 text-slate-400 border-slate-700',
-};
-
-const EVENT_ICON = { trip: Truck, incident: ShieldAlert, maintenance: Wrench };
-
-const formatRelativeTime = (dateStr) => {
-    const diff = Date.now() - new Date(dateStr).getTime();
-    const mins = Math.floor(diff / 60000);
-    if (mins < 1) return 'just now';
-    if (mins < 60) return `${mins}m ago`;
-    const hrs = Math.floor(mins / 60);
-    if (hrs < 24) return `${hrs}h ago`;
-    return `${Math.floor(hrs / 24)}d ago`;
-};
-
-// ------- Live Dispatch Table -------
-const StatusBadge = ({ status }) => {
-    const map = {
-        Dispatched: 'bg-blue-500/20 text-blue-300 border border-blue-500/40 shadow-lg shadow-blue-500/10',
-        Completed: 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-lg shadow-emerald-500/10',
-        Draft: 'bg-slate-700/40 text-slate-300 border border-slate-700/60',
-        Cancelled: 'bg-red-500/20 text-red-300 border border-red-500/40 shadow-lg shadow-red-500/10',
-    };
-    return (
-        <span className={`px-3 py-1 rounded-lg text-xs font-semibold ${map[status] || map.Draft}`}>
-            {status}
-        </span>
-    );
-};
-
-// ------- Custom Recharts Tooltip -------
-const CustomTooltip = ({ active, payload, label }) => {
-    if (!active || !payload?.length) return null;
-    return (
-        <div className="bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm">
-            <p className="text-slate-300 font-semibold">{label}</p>
-            <p className="text-indigo-400">{payload[0].value} trips</p>
-        </div>
-    );
-};
-
-// ------- Main Dashboard -------
-const FleetDashboard = () => {
-    const socket = useSocket();
-    const queryClient = useQueryClient();
-
-    usePageTitle('Command Center');
-
-    const { data: kpis, isLoading, error } = useQuery({
-        queryKey: ['kpis'],
-        queryFn: async () => { const { data } = await api.get('/analytics/kpi'); return data; },
-    });
-
-    const { data: activity = [] } = useQuery({
-        queryKey: ['activity'],
-        queryFn: async () => { const { data } = await api.get('/analytics/activity'); return data; },
-        refetchInterval: 30000,
-    });
-
-    const { data: recentTrips = [] } = useQuery({
-        queryKey: ['recent-trips'],
-        queryFn: async () => {
-            const { data } = await api.get('/trips?limit=8');
-            return data;
-        },
-        refetchInterval: 15000,
-    });
-
-    const { data: weeklyTrips = [] } = useQuery({
-        queryKey: ['weekly-trips'],
-        queryFn: async () => {
-            const start = new Date();
-            start.setDate(start.getDate() - 6);
-            start.setHours(0, 0, 0, 0);
-            const { data } = await api.get('/trips', { params: { since: start.toISOString() } });
-            return data;
-        },
-        refetchInterval: 30000,
-    });
+function TripChart({ query, days }) {
     const counts = new Map();
-    for (const trip of weeklyTrips) {
+    for (const trip of query.data ?? []) {
         const date = new Date(trip.createdAt).toDateString();
         counts.set(date, (counts.get(date) ?? 0) + 1);
     }
-    const weeklyData = Array.from({ length: 7 }, (_, index) => {
-        const day = new Date();
-        day.setDate(day.getDate() - 6 + index);
-        return { name: day.toLocaleDateString(undefined, { weekday: 'short' }), trips: counts.get(day.toDateString()) ?? 0 };
+    const weeklyData = days.map((day) => ({
+        name: day.toLocaleDateString(undefined, { weekday: 'short' }),
+        date: longDate.format(day),
+        trips: counts.get(day.toDateString()) ?? 0,
+    }));
+    const total = weeklyData.reduce((sum, day) => sum + day.trips, 0);
+    return (
+        <section className="dashboard-panel dashboard-chart-panel" aria-labelledby="trip-activity-title">
+            <div className="dashboard-panel-heading">
+                <div>
+                    <h2 id="trip-activity-title">Trip activity</h2>
+                    <p>{shortDate.formatRange(days[0], days[6])}</p>
+                </div>
+                {!query.isPending && !query.isError && (
+                    <div className="dashboard-chart-total">
+                        <strong>{displayNumber(total)}</strong>
+                        <span>{total === 1 ? 'trip created' : 'trips created'}</span>
+                    </div>
+                )}
+            </div>
+            {query.isPending || query.isError ? <PanelMessage query={query} /> : (
+                <div className="dashboard-chart">
+                    <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+                        <BarChart data={weeklyData} margin={{ top: 4, right: 6, bottom: 4, left: 0 }}>
+                            <CartesianGrid vertical={false} stroke="var(--fleet-line)" strokeDasharray="3 4" />
+                            <XAxis dataKey="name" tick={{ fill: 'var(--fleet-muted)', fontSize: 12 }} axisLine={false} tickLine={false} tickMargin={10} interval={0} />
+                            <YAxis allowDecimals={false} domain={[0, (max) => Math.max(max, 2)]} tick={{ fill: 'var(--fleet-muted)', fontSize: 12 }} axisLine={false} tickLine={false} width={30} />
+                            <Tooltip cursor={{ fill: '#263934', opacity: 0.6 }} labelFormatter={(_, entries) => entries?.[0]?.payload.date} contentStyle={{ background: 'var(--fleet-elevated)', border: '1px solid var(--fleet-line)', borderRadius: 8 }} labelStyle={{ color: 'var(--fleet-ink)' }} itemStyle={{ color: 'var(--fleet-accent)' }} />
+                            <Bar dataKey="trips" name="Trips created" maxBarSize={46} radius={[5, 5, 0, 0]} isAnimationActive={false}>
+                                {weeklyData.map(({ date }, index) => <Cell key={date} fill={index === 6 ? 'var(--fleet-accent)' : '#5e9783'} />)}
+                            </Bar>
+                        </BarChart>
+                    </ResponsiveContainer>
+                    <ul className="sr-only">
+                        {weeklyData.map(({ date, trips }) => <li key={date}>{date}, {trips} {trips === 1 ? 'trip' : 'trips'}</li>)}
+                    </ul>
+                </div>
+            )}
+        </section>
+    );
+}
+
+function FleetUtilization({ query }) {
+    const kpis = query.data;
+    const rate = Number(kpis?.utilizationRate ?? 0);
+    const offTrip = kpis ? Math.max(0, kpis.totalVehicles - kpis.activeFleet) : 0;
+    return (
+        <section className="dashboard-panel dashboard-utilization" aria-labelledby="fleet-utilization-title">
+            <div className="dashboard-panel-heading">
+                <div>
+                    <h2 id="fleet-utilization-title">Fleet utilization</h2>
+                    <p>Vehicles on active trips</p>
+                </div>
+                <Truck className="dashboard-panel-icon" size={18} strokeWidth={1.7} aria-hidden="true" />
+            </div>
+            {query.isPending || query.isError ? <PanelMessage query={query} /> : (
+                <div className="dashboard-utilization-body">
+                    <div className="dashboard-gauge" style={{ '--utilization': `${Math.min(100, Math.max(0, rate))}%` }}>
+                        <div>
+                            <strong>{displayNumber(rate)}%</strong>
+                            <span>{displayNumber(kpis.activeFleet)} of {displayNumber(kpis.totalVehicles)} vehicles</span>
+                        </div>
+                    </div>
+                    <dl className="dashboard-gauge-legend">
+                        <div><dt><i aria-hidden="true" />On a trip</dt><dd>{displayNumber(kpis.activeFleet)}</dd></div>
+                        <div><dt><i aria-hidden="true" />Off trip</dt><dd>{displayNumber(offTrip)}</dd></div>
+                    </dl>
+                </div>
+            )}
+        </section>
+    );
+}
+
+function RecentTrips({ query }) {
+    const trips = query.data ?? [];
+    return (
+        <section className="dashboard-panel" aria-labelledby="recent-trips-title">
+            <div className="dashboard-panel-heading">
+                <div>
+                    <h2 id="recent-trips-title">Recent trips</h2>
+                    <p>Latest dispatch records</p>
+                </div>
+            </div>
+            {query.isPending || query.isError || trips.length === 0 ? (
+                <PanelMessage query={query} empty="No trips yet." />
+            ) : (
+                <div className="fleet-table-scroll" tabIndex={0} role="region" aria-labelledby="recent-trips-title">
+                    <table className="fleet-table dashboard-trips">
+                        <thead>
+                            <tr>
+                                <th scope="col">Vehicle</th>
+                                <th scope="col" className="dashboard-trip-driver">Driver</th>
+                                <th scope="col">Cargo</th>
+                                <th scope="col">Status</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {trips.map((trip) => (
+                                <tr key={trip._id}>
+                                    <td>
+                                        <strong>{trip.vehicleId?.model || trip.vehicleId?.licensePlate || 'Unassigned'}</strong>
+                                        {trip.vehicleId?.model && trip.vehicleId.licensePlate && <span>{trip.vehicleId.licensePlate}</span>}
+                                        <span className="dashboard-trip-driver-compact">{trip.driverId?.name || 'Unassigned driver'}</span>
+                                    </td>
+                                    <td className="dashboard-trip-driver">{trip.driverId?.name || 'Unassigned'}</td>
+                                    <td>{trip.cargoWeight == null ? '—' : `${displayNumber(trip.cargoWeight)} kg`}</td>
+                                    <td><span className="dashboard-trip-status" data-status={trip.status}>{trip.status}</span></td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                </div>
+            )}
+        </section>
+    );
+}
+
+function ActivityFeed({ query }) {
+    const activity = query.data ?? [];
+    return (
+        <section className="dashboard-panel" aria-labelledby="recent-activity-title">
+            <div className="dashboard-panel-heading">
+                <h2 id="recent-activity-title">Recent activity</h2>
+                <Activity className="dashboard-panel-icon" size={18} strokeWidth={1.7} aria-hidden="true" />
+            </div>
+            {query.isPending || query.isError || activity.length === 0 ? (
+                <PanelMessage query={query} empty="No activity recorded yet." />
+            ) : (
+                <ol className="dashboard-activity">
+                    {activity.map((event, index) => {
+                        const Icon = EVENT_ICONS[event.type] || Activity;
+                        return (
+                            <li key={`${event.type}-${event.time}-${index}`}>
+                                <span className="dashboard-activity-icon" data-kind={event.type}><Icon size={16} strokeWidth={1.7} aria-hidden="true" /></span>
+                                <div>
+                                    <p>{event.title}</p>
+                                    {event.detail && <p>{event.detail}</p>}
+                                </div>
+                                <time dateTime={event.time}>{activityTime(event.time)}</time>
+                            </li>
+                        );
+                    })}
+                </ol>
+            )}
+        </section>
+    );
+}
+
+function FleetDashboard({ role }) {
+    const socket = useSocket();
+    const queryClient = useQueryClient();
+    const today = new Date();
+    const days = getWeekDays(today);
+    const startDate = days[0].toISOString();
+    usePageTitle('Fleet overview');
+
+    const kpis = useQuery({
+        queryKey: ['kpis'],
+        queryFn: async ({ signal }) => (await api.get('/analytics/kpi', { signal })).data,
+    });
+    const activity = useQuery({
+        queryKey: ['activity'],
+        queryFn: async ({ signal }) => (await api.get('/analytics/activity', { signal })).data,
+        refetchInterval: 30000,
+    });
+    const recentTrips = useQuery({
+        queryKey: ['recent-trips'],
+        queryFn: async ({ signal }) => (await api.get('/trips', { params: { limit: 8 }, signal })).data,
+        refetchInterval: 15000,
+    });
+    const weeklyTrips = useQuery({
+        queryKey: ['weekly-trips', startDate],
+        queryFn: async ({ signal }) => (await api.get('/trips', { params: { since: startDate }, signal })).data,
+        refetchInterval: 30000,
     });
 
     useEffect(() => {
         if (!socket) return;
-        const events = ['vehicleUpdated', 'vehicleCreated', 'tripCreated', 'tripUpdated', 'incidentCreated', 'incidentDeleted'];
+        const events = ['connect', ...DASHBOARD_EVENTS];
         const refresh = () => queryClient.invalidateQueries({
-            predicate: ({ queryKey }) => ['kpis', 'activity', 'recent-trips', 'weekly-trips'].includes(queryKey[0]),
+            predicate: ({ queryKey }) => DASHBOARD_QUERIES.has(queryKey[0]),
         });
         events.forEach(event => socket.on(event, refresh));
         return () => events.forEach(event => socket.off(event, refresh));
     }, [socket, queryClient]);
 
-    if (isLoading) return <TruckLoader message="Loading Command Center..." />;
-    if (error) return <div className="text-red-400 p-8 text-center">Error loading KPIs</div>;
-
+    const canDispatch = role === 'Fleet Manager' || role === 'Dispatcher';
     return (
-        <div className="space-y-6">
-            {/* Header */}
-            <header className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-8">
-                <div>
-                    <h1 className="text-3xl md:text-4xl font-bold text-white tracking-tight">Command Center</h1>
-                    <p className="text-slate-400 mt-2 text-sm">Real-time overview of your fleet logistics</p>
-                </div>
-                <div className="flex items-center gap-3 text-xs text-emerald-300 bg-gradient-to-r from-emerald-500/15 to-teal-500/15 border border-emerald-500/30 rounded-full px-4 py-2 shadow-lg shadow-emerald-500/10">
-                    <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                    <span className="font-semibold">Live System</span>
-                </div>
-            </header>
-
-            {/* KPI Grid - 6 cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4 mb-8">
-                <DashboardCard title="Vehicles On Trip" value={`${kpis.activeFleet} / ${kpis.totalVehicles}`} icon={Truck} color="bg-gradient-to-br from-emerald-500/20 to-teal-500/10 text-emerald-300" sub="Out of total vehicles" delay={0} />
-                <DashboardCard title="Needs Maintenance" value={kpis.maintenanceAlerts} icon={SearchCheck} color="bg-gradient-to-br from-red-500/20 to-pink-500/10 text-red-300" sub="Vehicles currently in shop" delay={0.05} />
-                <DashboardCard title="Fleet Utilization" value={`${kpis.utilizationRate}%`} icon={Clock} color="bg-gradient-to-br from-blue-500/20 to-indigo-500/10 text-blue-300" sub="% of fleet on active trips" delay={0.1} />
-                <DashboardCard title="Cargo In Transit" value={`${kpis.pendingCargo} kg`} icon={Package} color="bg-gradient-to-br from-amber-500/20 to-orange-500/10 text-amber-300" sub="Across all dispatched trips" delay={0.15} />
-                <DashboardCard title="Registered Drivers" value={kpis.activeDrivers ?? '—'} icon={Users} color="bg-gradient-to-br from-cyan-500/20 to-blue-500/10 text-cyan-300" sub="Drivers in the system" delay={0.2} />
-                <DashboardCard title="Total Revenue Earned" value={kpis.totalRevenue != null ? `$${kpis.totalRevenue.toLocaleString()}` : '—'} icon={DollarSign} color="bg-gradient-to-br from-violet-500/20 to-purple-500/10 text-violet-300" sub="From completed trips" delay={0.25} />
-            </div>
-
-            {/* Row 2: Dispatch table + Activity feed */}
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-
-                {/* Live Dispatch Table */}
-                <Motion.div
-                    initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }}
-                    className="lg:col-span-2 bg-gradient-to-br from-[var(--bg-panel)] to-[var(--bg-hover)] rounded-2xl border border-white/10 p-6 hover:border-white/20 transition-all duration-300"
-                >
-                    <div className="flex items-center justify-between mb-6">
-                        <h3 className="text-lg font-bold text-white flex items-center gap-3">
-                            <div className="p-2 bg-blue-500/20 rounded-lg">
-                                <Activity className="w-5 h-5 text-blue-300" />
-                            </div>
-                            Live Dispatch Feed
-                        </h3>
-                        <span className="text-xs text-slate-500 bg-slate-800/50 px-3 py-1 rounded-full">Last 8 trips</span>
+        <div className="dashboard-view">
+            <header className="workspace-heading dashboard-heading" data-enter>
+                <div className="workspace-heading-main">
+                    <span className="workspace-heading-icon"><LayoutDashboard size={23} strokeWidth={1.7} aria-hidden="true" /></span>
+                    <div className="workspace-heading-copy">
+                        <h1>Fleet overview</h1>
+                        <p>{longDate.format(today)}</p>
                     </div>
-
-                    {recentTrips.length === 0 ? (
-                        <div className="flex flex-col items-center justify-center h-48 text-slate-600">
-                            <Truck className="w-12 h-12 mb-2 opacity-30" />
-                            <p className="text-sm">No trips yet. Dispatch your first vehicle!</p>
-                        </div>
-                    ) : (
-                        <div className="overflow-x-auto rounded-lg">
-                            <table className="w-full text-sm">
-                                <thead>
-                                    <tr className="text-slate-500 text-xs uppercase font-semibold border-b border-white/10 bg-white/5">
-                                        <th className="text-left px-4 py-3">Vehicle</th>
-                                        <th className="text-left px-4 py-3">Driver</th>
-                                        <th className="text-left px-4 py-3">Route</th>
-                                        <th className="text-left px-4 py-3">Cargo</th>
-                                        <th className="text-left px-4 py-3">Status</th>
-                                    </tr>
-                                </thead>
-                                <tbody className="divide-y divide-white/5">
-                                    {recentTrips.map(trip => (
-                                        <tr key={trip._id} className="hover:bg-white/5 transition-colors duration-200">
-                                            <td className="px-4 py-3 text-slate-200 font-medium">
-                                                {trip.vehicleId?.licensePlate || '—'}
-                                            </td>
-                                            <td className="px-4 py-3 text-slate-400">
-                                                {trip.driverId?.name || 'Unassigned'}
-                                            </td>
-                                            <td className="px-4 py-3 text-slate-400 max-w-[140px] truncate">
-                                                {trip.origin} → {trip.destination}
-                                            </td>
-                                            <td className="px-4 py-3 text-slate-400">{trip.cargoWeight} kg</td>
-                                            <td className="px-4 py-3"><StatusBadge status={trip.status} /></td>
-                                        </tr>
-                                    ))}
-                                </tbody>
-                            </table>
+                    {canDispatch && (
+                        <div className="workspace-actions">
+                            <Link to="/dispatch" className="fleet-button fleet-button-primary btn btn--primary">
+                                Open dispatch <ArrowUpRight size={16} aria-hidden="true" />
+                            </Link>
                         </div>
                     )}
-                </Motion.div>
-
-                {/* Activity Feed */}
-                <Motion.div
-                    initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.35 }}
-                    className="bg-gradient-to-br from-[var(--bg-panel)] to-[var(--bg-hover)] rounded-2xl border border-white/10 p-6 hover:border-white/20 transition-all duration-300"
-                >
-                    <h3 className="text-lg font-bold text-white mb-6 flex items-center gap-3">
-                        <div className="p-2 bg-purple-500/20 rounded-lg">
-                            <TrendingUp className="w-5 h-5 text-purple-300" />
-                        </div>
-                        Recent Activity
-                    </h3>
-                    <div className="space-y-3 overflow-y-auto max-h-72 pr-2">
-                        {activity.length === 0 ? (
-                            <p className="text-slate-500 text-sm text-center py-8">No recent activity.</p>
-                        ) : activity.map((event, i) => {
-                            const Icon = EVENT_ICON[event.type] || Activity;
-                            const colorClass = COLOR_MAP[event.color] || COLOR_MAP.slate;
-                            return (
-                                <Motion.div
-                                    key={i}
-                                    initial={{ opacity: 0, x: 10 }}
-                                    animate={{ opacity: 1, x: 0 }}
-                                    transition={{ delay: i * 0.04 }}
-                                    className="flex items-start gap-3 p-2 rounded-lg hover:bg-white/5 transition-colors"
-                                >
-                                    <div className={`mt-0.5 p-2 rounded-lg border ${colorClass} flex-shrink-0`}>
-                                        <Icon className="w-4 h-4" />
-                                    </div>
-                                    <div className="flex-1 min-w-0">
-                                        <p className="text-sm text-slate-200 font-medium truncate">{event.title}</p>
-                                        <p className="text-xs text-slate-500 truncate">{event.detail}</p>
-                                    </div>
-                                    <span className="text-[10px] text-slate-600 flex-shrink-0 mt-1">{formatRelativeTime(event.time)}</span>
-                                </Motion.div>
-                            );
-                        })}
-                    </div>
-                </Motion.div>
-            </div>
-
-            {/* Row 3: Weekly Trips Chart */}
-            <Motion.div
-                initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.4 }}
-                className="bg-gradient-to-br from-[var(--bg-panel)] to-[var(--bg-hover)] rounded-2xl border border-white/10 p-6 hover:border-white/20 transition-all duration-300"
-            >
-                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between mb-6 gap-3">
-                    <div>
-                        <h3 className="text-lg font-bold text-white">Weekly Trip Activity</h3>
-                        <p className="text-xs text-slate-500 mt-2">Based on recent trips</p>
-                    </div>
-                    <div className="px-3 py-1 bg-slate-800/50 rounded-full text-xs text-slate-500">📊 Last 7 days</div>
                 </div>
-                <ResponsiveContainer width="100%" height={200}>
-                    <BarChart data={weeklyData} barSize={32} margin={{ top: 10, right: 0, left: -20, bottom: 0 }}>
-                        <XAxis dataKey="name" tick={{ fill: '#94a3b8', fontSize: 12 }} axisLine={false} tickLine={false} />
-                        <YAxis tick={{ fill: '#94a3b8', fontSize: 12 }} axisLine={false} tickLine={false} allowDecimals={false} />
-                        <Tooltip content={<CustomTooltip />} cursor={{ fill: 'rgba(99,102,241,0.15)' }} />
-                        <Bar dataKey="trips" radius={[8, 8, 0, 0]}>
-                            {weeklyData.map((entry, index) => (
-                                <Cell key={index}
-                                    fill={entry.trips > 0 ? 'url(#bar-gradient)' : 'rgba(148, 163, 184, 0.1)'}
-                                />
-                            ))}
-                        </Bar>
-                        <defs>
-                            <linearGradient id="bar-gradient" x1="0" y1="0" x2="0" y2="1">
-                                <stop offset="0%" stopColor="#6366f1" stopOpacity={1} />
-                                <stop offset="100%" stopColor="#4f46e5" stopOpacity={0.6} />
-                            </linearGradient>
-                        </defs>
-                    </BarChart>
-                </ResponsiveContainer>
-            </Motion.div>
+            </header>
+            <FleetMetrics kpis={kpis.data} />
+            <div className="dashboard-grid">
+                <TripChart query={weeklyTrips} days={days} />
+                <FleetUtilization query={kpis} />
+                <RecentTrips query={recentTrips} />
+                <ActivityFeed query={activity} />
+            </div>
         </div>
     );
-};
+}
 
 export default function Dashboard() {
     const { user } = useAuth();
-    return user?.role === 'Driver' ? <Navigate to="/driver-portal" replace /> : <FleetDashboard />;
+    return user?.role === 'Driver' ? <Navigate to="/driver-portal" replace /> : <FleetDashboard role={user?.role} />;
 }
