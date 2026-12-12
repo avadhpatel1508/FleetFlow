@@ -1,5 +1,6 @@
 import Message from '../models/Message.js';
 import User from '../models/User.js';
+import { isObjectIdOrHexString } from 'mongoose';
 
 // @desc    Get all users the current user can chat with (excludes self)
 // @route   GET /api/messages/users
@@ -66,7 +67,12 @@ export const getUnreadCounts = async (req, res) => {
 export const sendMessage = async (req, res) => {
     try {
         const { receiverId, content } = req.body;
-        if (!content?.trim()) return res.status(400).json({ message: 'Message cannot be empty.' });
+        if (typeof content !== 'string' || !content.trim()) {
+            return res.status(400).json({ message: 'Message cannot be empty.' });
+        }
+        if (!isObjectIdOrHexString(receiverId) || !(await User.exists({ _id: receiverId }))) {
+            return res.status(404).json({ message: 'Recipient not found' });
+        }
 
         const message = await Message.create({
             senderId: req.user._id,
@@ -76,13 +82,8 @@ export const sendMessage = async (req, res) => {
 
         const populated = await message.populate('senderId', 'name role');
 
-        // Emit to receiver's socket if online
         const io = req.app.get('io');
-        const userSockets = req.app.get('userSockets') || {};
-        const receiverSocketId = userSockets[receiverId];
-        if (io && receiverSocketId) {
-            io.to(receiverSocketId).emit('newMessage', populated);
-        }
+        io?.to(`user:${message.receiverId}`).emit('newMessage', populated);
 
         res.status(201).json(populated);
     } catch (err) {

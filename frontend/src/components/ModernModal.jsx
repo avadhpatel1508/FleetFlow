@@ -1,6 +1,6 @@
 import React from 'react';
 import { X } from 'lucide-react';
-import { motion } from 'framer-motion';
+import { motion as Motion } from 'framer-motion';
 
 const ModernModal = ({
     isOpen,
@@ -22,7 +22,7 @@ const ModernModal = ({
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center">
             {/* Backdrop */}
-            <motion.div
+            <Motion.div
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
@@ -31,7 +31,7 @@ const ModernModal = ({
             />
 
             {/* Modal */}
-            <motion.div
+            <Motion.div
                 initial={{ opacity: 0, scale: 0.95, y: 20 }}
                 animate={{ opacity: 1, scale: 1, y: 0 }}
                 exit={{ opacity: 0, scale: 0.95, y: 20 }}
@@ -59,7 +59,7 @@ const ModernModal = ({
                         {footer}
                     </div>
                 )}
-            </motion.div>
+            </Motion.div>
         </div>
     );
 };

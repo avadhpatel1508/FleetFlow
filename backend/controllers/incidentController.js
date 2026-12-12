@@ -1,5 +1,6 @@
 import Incident from '../models/Incident.js';
 import Driver from '../models/Driver.js';
+import Vehicle from '../models/Vehicle.js';
 
 // Penalty points by severity
 const PENALTY_MAP = {
@@ -41,12 +42,13 @@ export const createIncident = async (req, res) => {
         // Treat empty string vehicleId as absent — empty string fails ObjectId cast
         const resolvedVehicleId = vehicleId && vehicleId.trim() !== '' ? vehicleId : undefined;
 
-        // Deduct safety score from the driver
-        const driver = await Driver.findById(driverId);
+        const driver = await Driver.findOne({ _id: driverId, isActive: true });
         if (!driver) return res.status(404).json({ message: 'Driver not found' });
+        if (resolvedVehicleId && !(await Vehicle.exists({ _id: resolvedVehicleId, isActive: true }))) {
+            return res.status(404).json({ message: 'Vehicle not found' });
+        }
 
-        const newSafetyScore = Math.max(0, driver.safetyScore - penalty);
-        await Driver.findByIdAndUpdate(driverId, { safetyScore: newSafetyScore });
+        const penaltyApplied = Math.min(Math.max(0, driver.safetyScore), penalty);
 
         const incident = await Incident.create({
             driverId,
@@ -55,9 +57,16 @@ export const createIncident = async (req, res) => {
             severity,
             description,
             date: date || Date.now(),
-            penaltyApplied: penalty,
+            penaltyApplied,
             reportedBy: req.user._id
         });
+        try {
+            driver.safetyScore -= penaltyApplied;
+            await driver.save();
+        } catch (error) {
+            await incident.deleteOne();
+            throw error;
+        }
 
         const populated = await incident.populate([
             { path: 'driverId', select: 'name safetyScore' },
@@ -68,13 +77,15 @@ export const createIncident = async (req, res) => {
         // Emit socket event so dashboard updates in real-time
         const io = req.app.get('io');
         if (io) {
-            io.emit('incidentCreated', populated);
+            io.emit('incidentCreated');
             io.emit('driverUpdated');
         }
 
         res.status(201).json(populated);
     } catch (err) {
-        res.status(500).json({ message: err.message });
+        const status = err.name === 'VersionError' ? 409 :
+            ['ValidationError', 'CastError'].includes(err.name) ? 400 : 500;
+        res.status(status).json({ message: err.message });
     }
 };
 
@@ -83,17 +94,24 @@ export const createIncident = async (req, res) => {
 // @access  Private (Fleet Manager only)
 export const deleteIncident = async (req, res) => {
     try {
-        const incident = await Incident.findById(req.params.id);
+        const incident = await Incident.findByIdAndDelete(req.params.id);
         if (!incident) return res.status(404).json({ message: 'Incident not found' });
 
-        // Restore the driver's safety score when deleting the record
-        await Driver.findByIdAndUpdate(incident.driverId, {
-            $inc: { safetyScore: incident.penaltyApplied }
-        });
-
-        await incident.deleteOne();
+        try {
+            const driver = await Driver.findById(incident.driverId);
+            if (driver) {
+                driver.safetyScore = Math.min(100, driver.safetyScore + incident.penaltyApplied);
+                await driver.save();
+            }
+        } catch (error) {
+            await Incident.collection.insertOne(incident.toObject());
+            throw error;
+        }
+        const io = req.app.get('io');
+        io?.emit('incidentDeleted');
+        io?.emit('driverUpdated');
         res.status(200).json({ message: 'Incident removed and penalty reversed' });
     } catch (err) {
-        res.status(500).json({ message: err.message });
+        res.status(err.name === 'VersionError' ? 409 : 500).json({ message: err.message });
     }
 };

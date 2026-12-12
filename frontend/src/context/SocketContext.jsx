@@ -1,29 +1,20 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import { io } from 'socket.io-client';
-import { useAuth } from './AuthContext';
-
-const SocketContext = createContext();
-
-export const useSocket = () => useContext(SocketContext);
+import { SocketContext, useAuth } from './contexts';
 
 export const SocketProvider = ({ children }) => {
-    const [socket, setSocket] = useState(null);
     const { user } = useAuth();
+    const token = user?.token;
+    const socket = useMemo(() => token ? io(
+        import.meta.env.VITE_SOCKET_URL || 'https://fleetflow-uldj.onrender.com',
+        { auth: { token }, autoConnect: false, forceNew: true },
+    ) : null, [token]);
 
     useEffect(() => {
-        if (user) {
-            const socketUrl = import.meta.env.VITE_SOCKET_URL || 'https://fleetflow-uldj.onrender.com';
-            const newSocket = io(socketUrl);
-            // Register this user's socket with the server for direct messaging
-            newSocket.on('connect', () => {
-                newSocket.emit('join', user._id);
-            });
-            setSocket(newSocket);
-            return () => newSocket.close();
-        } else if (socket) {
-            socket.close();
-        }
-    }, [user]);
+        if (!socket) return;
+        socket.connect();
+        return () => socket.disconnect();
+    }, [socket]);
 
     return (
         <SocketContext.Provider value={socket}>

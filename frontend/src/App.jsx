@@ -1,8 +1,7 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
-import { useAuth } from './context/AuthContext';
+import { useAuth } from './context/contexts';
 import Layout from './components/Layout';
-import SplashScreen from './components/SplashScreen';
 
 // Pages
 import Login from './pages/Login';
@@ -21,9 +20,8 @@ import Chat from './pages/Chat';
 
 // Protected Route Wrapper
 const ProtectedRoute = ({ children, allowedRoles }) => {
-  const { user, loading } = useAuth();
+  const { user } = useAuth();
 
-  if (loading) return <div>Loading...</div>;
   if (!user) return <Navigate to="/login" replace />;
   if (allowedRoles && !allowedRoles.includes(user.role)) return <Navigate to="/" replace />;
 
@@ -31,9 +29,6 @@ const ProtectedRoute = ({ children, allowedRoles }) => {
 };
 
 function App() {
-  const [showSplash, setShowSplash] = useState(true);
-
-  if (showSplash) return <SplashScreen onDone={() => setShowSplash(false)} />;
   return (
     <Routes>
       <Route path="/login" element={<Login />} />

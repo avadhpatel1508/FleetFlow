@@ -75,12 +75,16 @@ export const updateVehicle = async (req, res) => {
 
         if (vehicle) {
             const previousStatus = vehicle.status;
+            if (req.body.status && req.body.status !== previousStatus &&
+                (previousStatus === 'On Trip' || req.body.status === 'On Trip')) {
+                return res.status(400).json({ message: 'Use the trip workflow to change an On Trip status' });
+            }
 
             vehicle.model = req.body.model || vehicle.model;
             vehicle.licensePlate = req.body.licensePlate || vehicle.licensePlate;
             vehicle.maxCapacity = req.body.maxCapacity || vehicle.maxCapacity;
             vehicle.odometer = req.body.odometer !== undefined ? req.body.odometer : vehicle.odometer;
-            vehicle.acquisitionCost = req.body.acquisitionCost || vehicle.acquisitionCost;
+            vehicle.acquisitionCost = req.body.acquisitionCost ?? vehicle.acquisitionCost;
             vehicle.type = req.body.type || vehicle.type;
             vehicle.region = req.body.region || vehicle.region;
             vehicle.status = req.body.status || vehicle.status;

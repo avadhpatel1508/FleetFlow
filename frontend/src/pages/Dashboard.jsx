@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { motion } from 'framer-motion';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { motion as Motion } from 'framer-motion';
 import {
     Truck, SearchCheck, Clock, Package,
     Users, DollarSign, Activity, ShieldAlert, Wrench, TrendingUp
@@ -9,15 +9,16 @@ import {
     BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell
 } from 'recharts';
 import api from '../services/api';
-import { useSocket } from '../context/SocketContext';
-import { useAuth } from '../context/AuthContext';
+import { useAuth, useSocket } from '../context/contexts';
 import { Navigate } from 'react-router-dom';
 import usePageTitle from '../hooks/usePageTitle';
 import TruckLoader from '../components/TruckLoader';
 
 // ------- KPI Card -------
-const DashboardCard = ({ title, value, icon: Icon, color, sub, delay }) => (
-    <motion.div
+const DashboardCard = (props) => {
+    const { title, value, icon: Icon, color, sub, delay } = props;
+    return (
+    <Motion.div
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ delay, duration: 0.4 }}
@@ -31,8 +32,9 @@ const DashboardCard = ({ title, value, icon: Icon, color, sub, delay }) => (
         <div className={`p-4 rounded-xl flex items-center justify-center flex-shrink-0 group-hover:scale-110 transition-transform duration-300 ${color}`}>
             <Icon className="w-6 h-6" />
         </div>
-    </motion.div>
-);
+    </Motion.div>
+    );
+};
 
 // ------- Activity Color Map -------
 const COLOR_MAP = {
@@ -83,15 +85,13 @@ const CustomTooltip = ({ active, payload, label }) => {
 };
 
 // ------- Main Dashboard -------
-const Dashboard = () => {
+const FleetDashboard = () => {
     const socket = useSocket();
-    const { user } = useAuth();
-
-    if (user?.role === 'Driver') return <Navigate to="/driver-portal" replace />;
+    const queryClient = useQueryClient();
 
     usePageTitle('Command Center');
 
-    const { data: kpis, isLoading, error, refetch } = useQuery({
+    const { data: kpis, isLoading, error } = useQuery({
         queryKey: ['kpis'],
         queryFn: async () => { const { data } = await api.get('/analytics/kpi'); return data; },
     });
@@ -106,28 +106,42 @@ const Dashboard = () => {
         queryKey: ['recent-trips'],
         queryFn: async () => {
             const { data } = await api.get('/trips?limit=8');
-            return Array.isArray(data) ? data.slice(0, 8) : (data.trips || []).slice(0, 8);
+            return data;
         },
         refetchInterval: 15000,
     });
 
-    // Build weekly trip chart data (last 7 days)
-    const weeklyData = (() => {
-        const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-        const counts = Array(7).fill(0);
-        recentTrips.forEach(t => {
-            const d = new Date(t.createdAt);
-            if (!isNaN(d)) counts[d.getDay()]++;
-        });
-        return days.map((name, i) => ({ name, trips: counts[i] }));
-    })();
+    const { data: weeklyTrips = [] } = useQuery({
+        queryKey: ['weekly-trips'],
+        queryFn: async () => {
+            const start = new Date();
+            start.setDate(start.getDate() - 6);
+            start.setHours(0, 0, 0, 0);
+            const { data } = await api.get('/trips', { params: { since: start.toISOString() } });
+            return data;
+        },
+        refetchInterval: 30000,
+    });
+    const counts = new Map();
+    for (const trip of weeklyTrips) {
+        const date = new Date(trip.createdAt).toDateString();
+        counts.set(date, (counts.get(date) ?? 0) + 1);
+    }
+    const weeklyData = Array.from({ length: 7 }, (_, index) => {
+        const day = new Date();
+        day.setDate(day.getDate() - 6 + index);
+        return { name: day.toLocaleDateString(undefined, { weekday: 'short' }), trips: counts.get(day.toDateString()) ?? 0 };
+    });
 
     useEffect(() => {
         if (!socket) return;
-        const refetchAll = () => { refetch(); };
-        ['vehicleUpdated', 'tripCreated', 'tripUpdated', 'vehicleCreated'].forEach(e => socket.on(e, refetchAll));
-        return () => ['vehicleUpdated', 'tripCreated', 'tripUpdated', 'vehicleCreated'].forEach(e => socket.off(e, refetchAll));
-    }, [socket, refetch]);
+        const events = ['vehicleUpdated', 'vehicleCreated', 'tripCreated', 'tripUpdated', 'incidentCreated', 'incidentDeleted'];
+        const refresh = () => queryClient.invalidateQueries({
+            predicate: ({ queryKey }) => ['kpis', 'activity', 'recent-trips', 'weekly-trips'].includes(queryKey[0]),
+        });
+        events.forEach(event => socket.on(event, refresh));
+        return () => events.forEach(event => socket.off(event, refresh));
+    }, [socket, queryClient]);
 
     if (isLoading) return <TruckLoader message="Loading Command Center..." />;
     if (error) return <div className="text-red-400 p-8 text-center">Error loading KPIs</div>;
@@ -160,7 +174,7 @@ const Dashboard = () => {
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
 
                 {/* Live Dispatch Table */}
-                <motion.div
+                <Motion.div
                     initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }}
                     className="lg:col-span-2 bg-gradient-to-br from-[var(--bg-panel)] to-[var(--bg-hover)] rounded-2xl border border-white/10 p-6 hover:border-white/20 transition-all duration-300"
                 >
@@ -211,10 +225,10 @@ const Dashboard = () => {
                             </table>
                         </div>
                     )}
-                </motion.div>
+                </Motion.div>
 
                 {/* Activity Feed */}
-                <motion.div
+                <Motion.div
                     initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.35 }}
                     className="bg-gradient-to-br from-[var(--bg-panel)] to-[var(--bg-hover)] rounded-2xl border border-white/10 p-6 hover:border-white/20 transition-all duration-300"
                 >
@@ -231,7 +245,7 @@ const Dashboard = () => {
                             const Icon = EVENT_ICON[event.type] || Activity;
                             const colorClass = COLOR_MAP[event.color] || COLOR_MAP.slate;
                             return (
-                                <motion.div
+                                <Motion.div
                                     key={i}
                                     initial={{ opacity: 0, x: 10 }}
                                     animate={{ opacity: 1, x: 0 }}
@@ -246,15 +260,15 @@ const Dashboard = () => {
                                         <p className="text-xs text-slate-500 truncate">{event.detail}</p>
                                     </div>
                                     <span className="text-[10px] text-slate-600 flex-shrink-0 mt-1">{formatRelativeTime(event.time)}</span>
-                                </motion.div>
+                                </Motion.div>
                             );
                         })}
                     </div>
-                </motion.div>
+                </Motion.div>
             </div>
 
             {/* Row 3: Weekly Trips Chart */}
-            <motion.div
+            <Motion.div
                 initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.4 }}
                 className="bg-gradient-to-br from-[var(--bg-panel)] to-[var(--bg-hover)] rounded-2xl border border-white/10 p-6 hover:border-white/20 transition-all duration-300"
             >
@@ -285,9 +299,12 @@ const Dashboard = () => {
                         </defs>
                     </BarChart>
                 </ResponsiveContainer>
-            </motion.div>
+            </Motion.div>
         </div>
     );
 };
 
-export default Dashboard;
+export default function Dashboard() {
+    const { user } = useAuth();
+    return user?.role === 'Driver' ? <Navigate to="/driver-portal" replace /> : <FleetDashboard />;
+}

@@ -1,5 +1,5 @@
 import React from 'react';
-import { motion } from 'framer-motion';
+import { motion as Motion } from 'framer-motion';
 
 const ModernCard = ({
     children,
@@ -13,7 +13,7 @@ const ModernCard = ({
     ...props
 }) => {
     return (
-        <motion.div
+        <Motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay, duration: 0.4 }}
@@ -43,7 +43,7 @@ const ModernCard = ({
                     </div>
                 )}
             </div>
-        </motion.div>
+        </Motion.div>
     );
 };
 

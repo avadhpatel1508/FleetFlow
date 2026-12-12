@@ -1,9 +1,10 @@
+import { WorkspaceHeader } from '../components/FleetWorkspace';
 import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../services/api';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion as Motion, AnimatePresence } from 'framer-motion';
 import { Plus, X, ShieldAlert, AlertTriangle, AlertCircle, Info, Trash2 } from 'lucide-react';
-import { useAuth } from '../context/AuthContext';
+import { useAuth } from '../context/contexts';
 import usePageTitle from '../hooks/usePageTitle';
 import TruckLoader from '../components/TruckLoader';
 
@@ -67,8 +68,8 @@ const Incidents = () => {
             return data;
         },
         onSuccess: () => {
-            queryClient.invalidateQueries(['incidents']);
-            queryClient.invalidateQueries(['drivers']);
+            queryClient.invalidateQueries({ queryKey: ['incidents'] });
+            queryClient.invalidateQueries({ queryKey: ['drivers'] });
             closeModal();
         },
         onError: (err) => setErrorMsg(err.response?.data?.message || err.message)
@@ -79,8 +80,8 @@ const Incidents = () => {
             await api.delete(`/incidents/${id}`);
         },
         onSuccess: () => {
-            queryClient.invalidateQueries(['incidents']);
-            queryClient.invalidateQueries(['drivers']);
+            queryClient.invalidateQueries({ queryKey: ['incidents'] });
+            queryClient.invalidateQueries({ queryKey: ['drivers'] });
         }
     });
 
@@ -98,65 +99,32 @@ const Incidents = () => {
         createMutation.mutate(data);
     };
 
-    // Summary cards data
     const criticalCount = incidents.filter(i => i.severity === 'Critical').length;
     const mediumCount = incidents.filter(i => i.severity === 'Medium').length;
-    const totalDriversAffected = new Set(incidents.map(i => i.driverId?._id)).size;
+    const totalDriversAffected = new Set(incidents.map(i => i.driverId?._id).filter(Boolean)).size;
 
     return (
-        <div className="space-y-6">
+        <div className="workspace-view space-y-6">
             {/* Header */}
-            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-                <div>
-                    <h1 className="text-2xl font-bold text-white tracking-tight flex items-center gap-2">
-                        <ShieldAlert className="w-7 h-7 text-rose-400" />
-                        Safety & Incident Log
-                    </h1>
-                    <p className="text-slate-400 mt-1">Track compliance incidents, violations, and safety events</p>
-                </div>
+            <WorkspaceHeader icon={ShieldAlert} title="Safety incidents"
+                description="Review reported events and driver safety penalties."
+                facts={[
+                    ['Critical', isLoading ? '—' : criticalCount],
+                    ['Medium', isLoading ? '—' : mediumCount],
+                    ['Drivers affected', isLoading ? '—' : totalDriversAffected],
+                ]}>
                 <button
                     onClick={() => setIsAddOpen(true)}
-                    className="flex items-center gap-2 px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg transition-colors text-sm font-medium"
+                    className="fleet-button btn fleet-button-primary btn--primary"
                 >
-                    <Plus className="w-4 h-4" /> Log Incident
+                    <Plus className="w-4 h-4" /> Log incident
                 </button>
-            </div>
-
-            {/* Summary KPI Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div className="bg-[var(--bg-panel)] rounded-xl border border-slate-800 p-5 flex items-center gap-4">
-                    <div className="p-3 rounded-lg bg-rose-500/10">
-                        <AlertCircle className="w-6 h-6 text-rose-400" />
-                    </div>
-                    <div>
-                        <p className="text-slate-400 text-sm">Critical Incidents</p>
-                        <p className="text-3xl font-bold text-white">{criticalCount}</p>
-                    </div>
-                </div>
-                <div className="bg-[var(--bg-panel)] rounded-xl border border-slate-800 p-5 flex items-center gap-4">
-                    <div className="p-3 rounded-lg bg-amber-500/10">
-                        <AlertTriangle className="w-6 h-6 text-amber-400" />
-                    </div>
-                    <div>
-                        <p className="text-slate-400 text-sm">Medium Incidents</p>
-                        <p className="text-3xl font-bold text-white">{mediumCount}</p>
-                    </div>
-                </div>
-                <div className="bg-[var(--bg-panel)] rounded-xl border border-slate-800 p-5 flex items-center gap-4">
-                    <div className="p-3 rounded-lg bg-indigo-500/10">
-                        <ShieldAlert className="w-6 h-6 text-indigo-400" />
-                    </div>
-                    <div>
-                        <p className="text-slate-400 text-sm">Drivers Affected</p>
-                        <p className="text-3xl font-bold text-white">{totalDriversAffected}</p>
-                    </div>
-                </div>
-            </div>
+            </WorkspaceHeader>
 
             {/* Incidents Table */}
             <div className="bg-[var(--bg-panel)] rounded-xl border border-slate-800">
-                <div className="overflow-x-auto">
-                    <table className="w-full text-left text-sm text-slate-400">
+                <div className="fleet-table-scroll" tabIndex={0} role="region" aria-label="Safety incidents table">
+                    <table className="fleet-table w-full text-left text-sm text-slate-400">
                         <thead className="text-xs uppercase bg-slate-800/50 text-slate-300">
                             <tr>
                                 <th className="px-6 py-4">Date</th>
@@ -176,7 +144,7 @@ const Incidents = () => {
                                 <tr>
                                     <td colSpan="8" className="p-12 text-center">
                                         <ShieldAlert className="w-10 h-10 mx-auto mb-3 opacity-20" />
-                                        <p>No incidents recorded. Keep up the safe driving!</p>
+                                        <p>No incidents recorded.</p>
                                     </td>
                                 </tr>
                             ) : incidents.map(inc => (
@@ -217,11 +185,14 @@ const Incidents = () => {
                 </div>
             </div>
 
-            {/* Log Incident Modal */}
+            {/* Log incident Modal */}
             <AnimatePresence>
                 {isAddOpen && (
                     <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-                        <motion.div
+                        <Motion.div
+                            role="dialog"
+                            aria-modal="true"
+                            aria-label="Log incident"
                             initial={{ opacity: 0, scale: 0.95 }}
                             animate={{ opacity: 1, scale: 1 }}
                             exit={{ opacity: 0, scale: 0.95 }}
@@ -235,7 +206,7 @@ const Incidents = () => {
                                     </h2>
                                     <p className="text-xs text-slate-400 mt-1">Penalties are automatically applied to the driver's safety score.</p>
                                 </div>
-                                <button onClick={closeModal} className="text-slate-400 hover:text-white">
+                                <button aria-label="Close dialog" onClick={closeModal} className="fleet-icon-button">
                                     <X className="w-5 h-5" />
                                 </button>
                             </div>
@@ -244,8 +215,8 @@ const Incidents = () => {
 
                             <form ref={setFormRef} onSubmit={handleSubmit} className="space-y-4">
                                 <div>
-                                    <label className="block text-sm font-medium text-slate-300 mb-1">Driver *</label>
-                                    <select required name="driverId" className="w-full px-3 py-2 bg-slate-800/50 border border-slate-700 rounded-lg text-white outline-none focus:ring-2 focus:ring-rose-500">
+                                    <label className="block text-sm font-medium text-slate-300 mb-1" htmlFor="incidents-field-1">Driver *</label>
+                                    <select id="incidents-field-1" required name="driverId" className="w-full px-3 py-2 bg-slate-800/50 border border-slate-700 rounded-lg text-white outline-none focus:ring-2 focus:ring-rose-500">
                                         <option value="">-- Select Driver --</option>
                                         {drivers.map(d => (
                                             <option key={d._id} value={d._id}>{d.name} (Score: {d.safetyScore})</option>
@@ -254,8 +225,8 @@ const Incidents = () => {
                                 </div>
 
                                 <div>
-                                    <label className="block text-sm font-medium text-slate-300 mb-1">Vehicle Involved (optional)</label>
-                                    <select name="vehicleId" className="w-full px-3 py-2 bg-slate-800/50 border border-slate-700 rounded-lg text-white outline-none focus:ring-2 focus:ring-rose-500">
+                                    <label className="block text-sm font-medium text-slate-300 mb-1" htmlFor="incidents-field-2">Vehicle Involved (optional)</label>
+                                    <select id="incidents-field-2" name="vehicleId" className="w-full px-3 py-2 bg-slate-800/50 border border-slate-700 rounded-lg text-white outline-none focus:ring-2 focus:ring-rose-500">
                                         <option value="">-- No vehicle / Unknown --</option>
                                         {vehicles.map(v => (
                                             <option key={v._id} value={v._id}>{v.model} ({v.licensePlate})</option>
@@ -265,8 +236,8 @@ const Incidents = () => {
 
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                     <div>
-                                        <label className="block text-sm font-medium text-slate-300 mb-1">Incident Type *</label>
-                                        <select required name="type" className="w-full px-3 py-2 bg-slate-800/50 border border-slate-700 rounded-lg text-white outline-none focus:ring-2 focus:ring-rose-500">
+                                        <label className="block text-sm font-medium text-slate-300 mb-1" htmlFor="incidents-field-3">Incident Type *</label>
+                                        <select id="incidents-field-3" required name="type" className="w-full px-3 py-2 bg-slate-800/50 border border-slate-700 rounded-lg text-white outline-none focus:ring-2 focus:ring-rose-500">
                                             <option value="">-- Select Type --</option>
                                             <option>Accident</option>
                                             <option>Traffic Violation</option>
@@ -276,8 +247,8 @@ const Incidents = () => {
                                         </select>
                                     </div>
                                     <div>
-                                        <label className="block text-sm font-medium text-slate-300 mb-1">Severity *</label>
-                                        <select required name="severity" className="w-full px-3 py-2 bg-slate-800/50 border border-slate-700 rounded-lg text-white outline-none focus:ring-2 focus:ring-rose-500">
+                                        <label className="block text-sm font-medium text-slate-300 mb-1" htmlFor="incidents-field-4">Severity *</label>
+                                        <select id="incidents-field-4" required name="severity" className="w-full px-3 py-2 bg-slate-800/50 border border-slate-700 rounded-lg text-white outline-none focus:ring-2 focus:ring-rose-500">
                                             <option value="">-- Select Severity --</option>
                                             <option value="Low">Low (-5 pts)</option>
                                             <option value="Medium">Medium (-15 pts)</option>
@@ -287,14 +258,14 @@ const Incidents = () => {
                                 </div>
 
                                 <div>
-                                    <label className="block text-sm font-medium text-slate-300 mb-1">Incident Date *</label>
-                                    <input required name="date" type="date" defaultValue={new Date().toISOString().split('T')[0]}
+                                    <label className="block text-sm font-medium text-slate-300 mb-1" htmlFor="incidents-field-5">Incident Date *</label>
+                                    <input id="incidents-field-5" required name="date" type="date" defaultValue={new Date().toISOString().split('T')[0]}
                                         className="w-full px-3 py-2 bg-slate-800/50 border border-slate-700 rounded-lg text-white outline-none focus:ring-2 focus:ring-rose-500" />
                                 </div>
 
                                 <div>
-                                    <label className="block text-sm font-medium text-slate-300 mb-1">Description *</label>
-                                    <textarea required name="description" rows={3} placeholder="Describe what happened in detail..."
+                                    <label className="block text-sm font-medium text-slate-300 mb-1" htmlFor="incidents-field-6">Description *</label>
+                                    <textarea id="incidents-field-6" required name="description" rows={3} placeholder="Describe what happened in detail..."
                                         className="w-full px-3 py-2 bg-slate-800/50 border border-slate-700 rounded-lg text-white outline-none focus:ring-2 focus:ring-rose-500 resize-none" />
                                 </div>
 
@@ -307,12 +278,12 @@ const Incidents = () => {
                                 <div className="mt-6 flex justify-end gap-3 pt-4 border-t border-slate-800">
                                     <button type="button" onClick={closeModal} className="px-4 py-2 text-slate-300 hover:text-white font-medium">Cancel</button>
                                     <button type="submit" disabled={createMutation.isPending}
-                                        className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg font-medium transition-colors disabled:opacity-50">
+                                        className="fleet-button fleet-button-primary btn btn--primary">
                                         {createMutation.isPending ? 'Saving...' : 'File Report'}
                                     </button>
                                 </div>
                             </form>
-                        </motion.div>
+                        </Motion.div>
                     </div>
                 )}
             </AnimatePresence>

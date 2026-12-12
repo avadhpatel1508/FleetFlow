@@ -1,192 +1,183 @@
+import { isObjectIdOrHexString } from 'mongoose';
 import Trip from '../models/Trip.js';
-import Vehicle from '../models/Vehicle.js';
 import Driver from '../models/Driver.js';
-import { statusEngine } from '../services/statusEngine.js';
+import { getTripAssignment, saveTripTransition, validateAssignment } from '../services/statusEngine.js';
 import { logAction } from '../services/auditService.js';
 
-// @desc    Get all trips
-// @route   GET /api/trips
-// @access  Private
+const populateTrip = (query) => query
+    .populate('vehicleId', 'model licensePlate status maxCapacity')
+    .populate('driverId', 'name status');
+
+const getDriverProfile = (user) => Driver.findOne({ userId: user._id, isActive: true });
+
+const getTripFilter = async (id, user) => {
+    const filter = { _id: id, isActive: true };
+    if (user.role === 'Driver') {
+        const driver = await getDriverProfile(user);
+        if (!driver) return null;
+        filter.driverId = driver._id;
+    }
+    return filter;
+};
+
+const tripError = (res, error) => res.status(error.name === 'VersionError' ? 409 : 400)
+    .json({ message: error.name === 'VersionError' ? 'The trip or assignment changed. Refresh and try again.' : error.message });
+
 export const getTrips = async (req, res) => {
     try {
-        const query = { isActive: true };
-        if (req.query.status) query.status = req.query.status;
+        const filter = { isActive: true };
+        if (req.query.status) filter.status = req.query.status;
 
-        // If the user is a Driver, only show them their specific active dispatched/completed trips
         if (req.user.role === 'Driver') {
-            const driverProfile = await Driver.findOne({ userId: req.user._id, isActive: true });
-            if (!driverProfile) {
-                return res.status(404).json({ message: 'Driver profile not found' });
-            }
-            query.driverId = driverProfile._id;
+            const driver = await getDriverProfile(req.user);
+            if (!driver) return res.status(404).json({ message: 'Driver profile not found' });
+            filter.driverId = driver._id;
         } else if (req.query.driverId) {
-            // Managers/Dispatchers can filter by a specific driver ID
-            query.driverId = req.query.driverId;
+            filter.driverId = req.query.driverId;
         }
 
-        const trips = await Trip.find(query)
-            .populate('vehicleId', 'model licensePlate status maxCapacity')
-            .populate('driverId', 'name status')
-            .sort('-createdAt');
-
-        res.json(trips);
+        if (req.query.since !== undefined) {
+            const since = new Date(req.query.since);
+            if (typeof req.query.since !== 'string' || !Number.isFinite(since.getTime())) {
+                return res.status(400).json({ message: 'Since must be a valid date' });
+            }
+            filter.createdAt = { $gte: since };
+        }
+        const query = populateTrip(Trip.find(filter)).sort('-createdAt');
+        if (req.query.limit !== undefined) {
+            const limit = Number(req.query.limit);
+            if (!Number.isSafeInteger(limit) || limit < 1) {
+                return res.status(400).json({ message: 'Limit must be a positive integer' });
+            }
+            query.limit(limit);
+        }
+        res.json(await query);
     } catch (error) {
         res.status(500).json({ message: error.message });
     }
 };
 
-// @desc    Get a single trip
-// @route   GET /api/trips/:id
-// @access  Private
 export const getTripById = async (req, res) => {
     try {
-        const trip = await Trip.findOne({ _id: req.params.id, isActive: true })
-            .populate('vehicleId', 'model licensePlate status maxCapacity')
-            .populate('driverId', 'name status');
-
-        if (trip) {
-            res.json(trip);
-        } else {
-            res.status(404).json({ message: 'Trip not found' });
-        }
+        const filter = await getTripFilter(req.params.id, req.user);
+        const trip = filter && await populateTrip(Trip.findOne(filter));
+        if (!trip) return res.status(404).json({ message: 'Trip not found' });
+        res.json(trip);
     } catch (error) {
         res.status(500).json({ message: error.message });
     }
 };
 
-// @desc    Create a trip (Draft or Dispatched)
-// @route   POST /api/trips
-// @access  Private/Dispatcher, Fleet Manager
 export const createTrip = async (req, res) => {
     try {
-        const { vehicleId, driverId, cargoWeight, status, revenue } = req.body;
+        const { vehicleId, driverId, cargoWeight, status = 'Draft', revenue = 0 } = req.body ?? {};
+        if (!isObjectIdOrHexString(vehicleId) || !isObjectIdOrHexString(driverId)) {
+            return res.status(400).json({ message: 'Valid vehicle and driver IDs are required' });
+        }
+        if (!['Draft', 'Dispatched'].includes(status)) {
+            return res.status(400).json({ message: 'A new trip must be Draft or Dispatched' });
+        }
 
-        const vehicle = await Vehicle.findOne({ _id: vehicleId, isActive: true });
-        const driver = await Driver.findOne({ _id: driverId, isActive: true });
-
+        const trip = new Trip({ vehicleId, driverId, cargoWeight, status, revenue });
+        await trip.validate();
+        const { vehicle, driver } = await getTripAssignment(trip);
         if (!vehicle || !driver) {
             return res.status(404).json({ message: 'Vehicle or Driver not found or inactive' });
         }
 
-        if (cargoWeight > vehicle.maxCapacity) {
-            return res.status(400).json({
-                message: `Cargo weight (${cargoWeight}kg) exceeds vehicle max capacity (${vehicle.maxCapacity}kg)`
-            });
+        if (status === 'Dispatched') {
+            await saveTripTransition(trip, vehicle, driver, req, { dispatch: true });
+        } else {
+            validateAssignment(trip, vehicle, driver);
+            await trip.save();
         }
 
-        if (driver.allowedVehicleType && driver.allowedVehicleType.length > 0 && !driver.allowedVehicleType.includes(vehicle.type)) {
-            return res.status(400).json({
-                message: `Driver ${driver.name} is not certified to drive ${vehicle.type} vehicles. Allowed types: ${driver.allowedVehicleType.join(', ')}`
-            });
-        }
-
-        const initialStatus = status || 'Draft';
-
-        let startOdo = undefined;
-        if (initialStatus === 'Dispatched') {
-            const { vehicle: vUpdate } = await statusEngine.dispatchTrip(vehicleId, driverId, req);
-            startOdo = vUpdate.odometer;
-        }
-
-        const trip = await Trip.create({
-            vehicleId,
-            driverId,
-            cargoWeight,
-            status: initialStatus,
-            startOdometer: startOdo,
-            revenue: revenue || 0
-        });
-
-        req.app.get('io').emit('tripCreated', trip);
-
-        await logAction(req, 'Create', 'Trip', trip._id, { status: initialStatus, vehicleId, driverId });
-
+        req.app.get('io').emit('tripCreated');
+        await logAction(req, 'Create', 'Trip', trip._id, { status, vehicleId, driverId });
         res.status(201).json(trip);
     } catch (error) {
-        res.status(400).json({ message: error.message });
+        tripError(res, error);
     }
 };
 
-// @desc    Update a trip status
-// @route   PUT /api/trips/:id
-// @access  Private/Dispatcher, Fleet Manager
 export const updateTrip = async (req, res) => {
     try {
-        const trip = await Trip.findOne({ _id: req.params.id, isActive: true });
+        const filter = await getTripFilter(req.params.id, req.user);
+        const trip = filter && await Trip.findOne(filter);
+        if (!trip) return res.status(404).json({ message: 'Trip not found' });
 
-        if (!trip) {
-            return res.status(404).json({ message: 'Trip not found' });
+        const { status, endOdometer } = req.body ?? {};
+        if (req.user.role === 'Driver' && status !== 'Completed') {
+            return res.status(403).json({ message: 'Drivers can only complete their assigned trips' });
         }
 
-        const { status, endOdometer } = req.body;
         const previousStatus = trip.status;
-
-        if (status === 'Dispatched' && previousStatus === 'Draft') {
-            const { vehicle } = await statusEngine.dispatchTrip(trip.vehicleId, trip.driverId, req);
-            trip.status = 'Dispatched';
-            trip.startOdometer = vehicle.odometer;
-        }
-        else if (status === 'Completed' && previousStatus === 'Dispatched') {
-            if (endOdometer === undefined) {
-                return res.status(400).json({ message: 'End odometer reading is required to complete trip' });
-            }
-            if (endOdometer < trip.startOdometer) {
-                return res.status(400).json({ message: 'End odometer cannot be less than start odometer' });
-            }
-            await statusEngine.completeTrip(trip.vehicleId, trip.driverId, endOdometer, req);
-
-            const distance = endOdometer - trip.startOdometer;
-            const generatedRevenue = (distance * 2.50) + (trip.cargoWeight * 0.50);
-
-            trip.status = 'Completed';
-            trip.endOdometer = endOdometer;
-            trip.revenue = Math.round(generatedRevenue * 100) / 100;
-        }
-        else if (status === 'Cancelled' && previousStatus !== 'Completed') {
-            if (previousStatus === 'Dispatched') {
-                await statusEngine.cancelTrip(trip.vehicleId, trip.driverId, req);
-            }
-            trip.status = 'Cancelled';
+        const dispatch = previousStatus === 'Draft' && status === 'Dispatched';
+        const cancelDraft = previousStatus === 'Draft' && status === 'Cancelled';
+        const finish = previousStatus === 'Dispatched' && ['Completed', 'Cancelled'].includes(status);
+        if (!dispatch && !cancelDraft && !finish) {
+            return res.status(400).json({ message: 'Invalid trip status transition' });
         }
 
-        const updatedTrip = await trip.save();
-        req.app.get('io').emit('tripUpdated', updatedTrip);
+        const previousTrip = { status: previousStatus, startOdometer: trip.startOdometer, endOdometer: trip.endOdometer, revenue: trip.revenue };
+        trip.status = status;
+        if (cancelDraft) {
+            await trip.save();
+        } else {
+            const { vehicle, driver } = await getTripAssignment(trip);
+            if (!vehicle || !driver) {
+                return res.status(404).json({ message: 'Vehicle or Driver not found or inactive' });
+            }
+            if (status === 'Completed') {
+                const reading = typeof endOdometer === 'string' && endOdometer.trim()
+                    ? Number(endOdometer) : endOdometer;
+                const start = trip.startOdometer ?? vehicle.odometer;
+                if (!Number.isFinite(reading) || reading < Math.max(start, vehicle.odometer, 0)) {
+                    return res.status(400).json({ message: 'Enter a valid end odometer reading at or above the current and start readings' });
+                }
+                trip.startOdometer = start;
+                trip.endOdometer = reading;
+                trip.revenue = Math.round(((reading - start) * 2.50 + trip.cargoWeight * 0.50) * 100) / 100;
+            }
+            await saveTripTransition(trip, vehicle, driver, req, {
+                dispatch,
+                previousTrip,
+                endOdometer: status === 'Completed' ? trip.endOdometer : undefined,
+            });
+        }
 
-        await logAction(req, 'StatusChange', 'Trip', trip._id, { from: previousStatus, to: trip.status });
-
-        res.json(updatedTrip);
+        req.app.get('io').emit('tripUpdated');
+        await logAction(req, 'StatusChange', 'Trip', trip._id, { from: previousStatus, to: status });
+        res.json(trip);
     } catch (error) {
-        res.status(400).json({ message: error.message });
+        tripError(res, error);
     }
 };
 
-// @desc    Soft Delete a trip
-// @route   DELETE /api/trips/:id
-// @access  Private/Fleet Manager
 export const deleteTrip = async (req, res) => {
     try {
-        const trip = await Trip.findById(req.params.id);
+        const trip = await Trip.findOne({ _id: req.params.id, isActive: true });
+        if (!trip) return res.status(404).json({ message: 'Trip not found' });
 
-        if (trip) {
-            // Revert vehicle/driver if trip was Dispatched and not Completed
-            if (trip.status === 'Dispatched') {
-                await statusEngine.cancelTrip(trip.vehicleId, trip.driverId, req);
+        const previousTrip = { status: trip.status, isActive: trip.isActive };
+        trip.isActive = false;
+        if (previousTrip.status === 'Dispatched') {
+            const { vehicle, driver } = await getTripAssignment(trip);
+            if (!vehicle || !driver) {
+                return res.status(404).json({ message: 'Vehicle or Driver not found or inactive' });
             }
-
-            trip.isActive = false;
             trip.status = 'Cancelled';
-            await trip.save();
-
-            req.app.get('io').emit('tripDeleted', req.params.id);
-            req.app.get('io').emit('tripUpdated', trip);
-
-            await logAction(req, 'Delete', 'Trip', trip._id, { note: 'Soft deleted' });
-
-            res.json({ message: 'Trip removed' });
+            await saveTripTransition(trip, vehicle, driver, req, { previousTrip });
         } else {
-            res.status(404).json({ message: 'Trip not found' });
+            if (trip.status === 'Draft') trip.status = 'Cancelled';
+            await trip.save();
         }
+
+        req.app.get('io').emit('tripDeleted');
+        req.app.get('io').emit('tripUpdated');
+        await logAction(req, 'Delete', 'Trip', trip._id, { note: 'Soft deleted' });
+        res.json({ message: 'Trip removed' });
     } catch (error) {
-        res.status(500).json({ message: error.message });
+        tripError(res, error);
     }
 };

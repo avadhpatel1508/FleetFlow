@@ -1,12 +1,12 @@
+import { WorkspaceHeader } from '../components/FleetWorkspace';
 import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import api from '../services/api';
 import usePageTitle from '../hooks/usePageTitle';
-import { motion } from 'framer-motion';
-import { Download, FileText } from 'lucide-react';
+import { motion as Motion } from 'framer-motion';
+import { Download, FileText, BarChart3 } from 'lucide-react';
 import {
-    BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer,
-    LineChart, Line
+    BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer
 } from 'recharts';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -97,31 +97,29 @@ const Analytics = () => {
     const chartData = formatDataForChart();
 
     return (
-        <div className="space-y-6">
-            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-                <div>
-                    <h1 className="text-2xl font-bold text-white tracking-tight">Analytics & Reports</h1>
-                    <p className="text-slate-400 mt-1">Financial and operational performance metrics</p>
-                </div>
+        <div className="workspace-view space-y-6">
+            <WorkspaceHeader icon={BarChart3} title="Analytics & reports"
+                description="Compare vehicle costs, returns and fuel efficiency."
+                facts={[['Vehicles in report', isLoading ? '—' : metrics.length]]}>
                 <div className="flex items-center gap-3">
                     <button
                         onClick={exportCSV}
                         disabled={isLoading || metrics.length === 0}
-                        className="flex items-center gap-2 px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-lg transition-colors font-medium border border-slate-700 disabled:opacity-50"
+                        className="fleet-button btn fleet-button-secondary btn--secondary"
                     >
                         <Download className="w-4 h-4" />
-                        CSV Export
+                        Export CSV
                     </button>
                     <button
                         onClick={exportPDF}
                         disabled={isLoading || metrics.length === 0}
-                        className="flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg transition-colors font-medium disabled:opacity-50"
+                        className="fleet-button btn fleet-button-primary btn--primary"
                     >
                         <FileText className="w-4 h-4" />
-                        PDF Report
+                        Export PDF
                     </button>
                 </div>
-            </div>
+            </WorkspaceHeader>
 
             {isLoading ? (
                 <TruckLoader message="Crunching fleet analytics..." />
@@ -129,12 +127,12 @@ const Analytics = () => {
                 <div className="text-slate-400">No data available for reporting.</div>
             ) : (
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                    <motion.div
+                    <Motion.div
                         initial={{ opacity: 0, y: 20 }}
                         animate={{ opacity: 1, y: 0 }}
                         className="bg-[var(--bg-panel)] rounded-xl border border-slate-800 p-6"
                     >
-                        <h3 className="text-lg font-semibold text-white mb-6">Vehicle ROI (%)</h3>
+                        <h2 className="text-lg font-semibold text-white mb-6">Return on investment</h2>
                         <div className="h-80 w-full">
                             <ResponsiveContainer width="100%" height="100%">
                                 <BarChart data={chartData} margin={{ top: 5, right: 20, left: 0, bottom: 5 }}>
@@ -143,46 +141,46 @@ const Analytics = () => {
                                     <YAxis stroke="#94a3b8" fontSize={12} tickLine={false} axisLine={false} tickFormatter={(val) => `${val}%`} />
                                     <RechartsTooltip
                                         contentStyle={{ backgroundColor: '#1e293b', borderColor: '#334155', color: '#f8fafc' }}
-                                        itemStyle={{ color: '#818cf8' }}
+                                        itemStyle={{ color: '#a3edcb' }}
                                     />
-                                    <Bar dataKey="ROI" fill="#818cf8" radius={[4, 4, 0, 0]} maxBarSize={40} />
+                                    <Bar dataKey="ROI" fill="#a3edcb" radius={[4, 4, 0, 0]} maxBarSize={40} />
                                 </BarChart>
                             </ResponsiveContainer>
                         </div>
-                    </motion.div>
+                    </Motion.div>
 
-                    <motion.div
+                    <Motion.div
                         initial={{ opacity: 0, y: 20 }}
                         animate={{ opacity: 1, y: 0 }}
                         transition={{ delay: 0.1 }}
                         className="bg-[var(--bg-panel)] rounded-xl border border-slate-800 p-6"
                     >
-                        <h3 className="text-lg font-semibold text-white mb-6">Fuel Efficiency Trend (km/L)</h3>
+                        <h2 className="text-lg font-semibold text-white mb-6">Fuel efficiency by vehicle</h2>
                         <div className="h-80 w-full">
                             <ResponsiveContainer width="100%" height="100%">
-                                <LineChart data={chartData} margin={{ top: 5, right: 20, left: 0, bottom: 5 }}>
-                                    <CartesianGrid strokeDasharray="3 3" stroke="#334155" vertical={false} />
-                                    <XAxis dataKey="name" stroke="#94a3b8" fontSize={12} tickLine={false} axisLine={false} />
-                                    <YAxis stroke="#94a3b8" fontSize={12} tickLine={false} axisLine={false} />
+                                <BarChart layout="vertical" data={chartData} margin={{ top: 5, right: 22, bottom: 5 }}>
+                                    <CartesianGrid strokeDasharray="3 3" stroke="#334155" horizontal={false} />
+                                    <XAxis type="number" unit=" km/L" stroke="#94a3b8" fontSize={11} tickLine={false} axisLine={false} />
+                                    <YAxis type="category" dataKey="name" width={106} stroke="#94a3b8" fontSize={11} tickLine={false} axisLine={false} />
                                     <RechartsTooltip
                                         contentStyle={{ backgroundColor: '#1e293b', borderColor: '#334155', color: '#f8fafc' }}
-                                        itemStyle={{ color: '#34d399' }}
+                                        itemStyle={{ color: '#a6caea' }}
                                     />
-                                    <Line type="monotone" dataKey="FuelEfficiency" stroke="#34d399" strokeWidth={3} dot={{ r: 4, fill: '#34d399', strokeWidth: 0 }} activeDot={{ r: 6 }} />
-                                </LineChart>
+                                    <Bar dataKey="FuelEfficiency" name="Fuel efficiency" unit=" km/L" fill="#a6caea" radius={[0, 4, 4, 0]} maxBarSize={28} />
+                                </BarChart>
                             </ResponsiveContainer>
                         </div>
-                    </motion.div>
+                    </Motion.div>
                 </div>
             )}
 
             {!isLoading && metrics.length > 0 && (
                 <div className="bg-[var(--bg-panel)] rounded-xl border border-slate-800 overflow-hidden">
                     <div className="p-4 border-b border-slate-800">
-                        <h3 className="text-lg font-semibold text-white">Aggregated Financials</h3>
+                        <h2 className="text-lg font-semibold text-white">Vehicle financials</h2>
                     </div>
-                    <div className="overflow-x-auto">
-                        <table className="w-full text-left text-sm text-slate-400">
+                    <div className="fleet-table-scroll" tabIndex={0} role="region" aria-label="Analytics & reports table">
+                        <table className="fleet-table w-full text-left text-sm text-slate-400">
                             <thead className="text-xs uppercase bg-slate-800/50 text-slate-300">
                                 <tr>
                                     <th className="px-6 py-4">Vehicle</th>

@@ -13,7 +13,9 @@ const tripSchema = new mongoose.Schema({
     },
     cargoWeight: {
         type: Number,
-        required: [true, 'Please specify cargo weight in kg']
+        required: [true, 'Please specify cargo weight in kg'],
+        min: 0,
+        validate: Number.isFinite
     },
     status: {
         type: String,
@@ -28,14 +30,16 @@ const tripSchema = new mongoose.Schema({
     },
     revenue: {
         type: Number,
-        default: 0
+        default: 0,
+        validate: Number.isFinite
     },
     isActive: {
         type: Boolean,
         default: true
     }
 }, {
-    timestamps: true
+    timestamps: true,
+    optimisticConcurrency: true
 });
 
 const Trip = mongoose.model('Trip', tripSchema);

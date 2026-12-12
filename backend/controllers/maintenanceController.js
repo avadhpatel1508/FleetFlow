@@ -1,6 +1,5 @@
 import Maintenance from '../models/Maintenance.js';
 import Vehicle from '../models/Vehicle.js';
-import { statusEngine } from '../services/statusEngine.js';
 import { logAction } from '../services/auditService.js';
 
 // @desc    Get all maintenance logs
@@ -33,6 +32,10 @@ export const createMaintenanceLog = async (req, res) => {
             return res.status(404).json({ message: 'Vehicle not found or inactive' });
         }
 
+        if (['On Trip', 'Retired'].includes(vehicle.status)) {
+            return res.status(400).json({ message: `Cannot log maintenance for a vehicle that is ${vehicle.status}` });
+        }
+
         const log = await Maintenance.create({
             vehicleId,
             serviceType,
@@ -41,10 +44,16 @@ export const createMaintenanceLog = async (req, res) => {
             date: date || Date.now()
         });
 
-        // Use status engine to transition vehicle to In Shop and emit events
-        await statusEngine.logMaintenance(vehicleId, req);
-
-        req.app.get('io').emit('maintenanceCreated', log);
+        try {
+            vehicle.status = 'In Shop';
+            await vehicle.save();
+        } catch (error) {
+            await log.deleteOne();
+            throw error;
+        }
+        const io = req.app.get('io');
+        io.emit('vehicleUpdated', vehicle);
+        io.emit('maintenanceCreated', log);
 
         await logAction(req, 'Create', 'Maintenance', log._id, { serviceType, cost, vehicleId });
 
@@ -64,7 +73,7 @@ export const updateMaintenanceLog = async (req, res) => {
         if (log) {
             log.serviceType = req.body.serviceType || log.serviceType;
             log.cost = req.body.cost !== undefined ? req.body.cost : log.cost;
-            log.notes = req.body.notes || log.notes;
+            log.notes = req.body.notes ?? log.notes;
             log.date = req.body.date || log.date;
 
             const updatedLog = await log.save();

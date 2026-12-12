@@ -3,7 +3,9 @@ import dotenv from 'dotenv';
 import cors from 'cors';
 import http from 'http';
 import { Server } from 'socket.io';
+import jwt from 'jsonwebtoken';
 import connectDB from './config/db.js';
+import User from './models/User.js';
 
 import authRoutes from './routes/authRoutes.js';
 import vehicleRoutes from './routes/vehicleRoutes.js';
@@ -19,7 +21,7 @@ import messageRoutes from './routes/messageRoutes.js';
 dotenv.config();
 
 // Connect to database
-connectDB();
+await connectDB();
 
 const app = express();
 const server = http.createServer(app);
@@ -34,26 +36,20 @@ const io = new Server(server, {
 app.use(cors());
 app.use(express.json());
 
-// Track online users: userId -> socketId
-const userSockets = {};
-app.set('userSockets', userSockets);
+io.use(async (socket, next) => {
+    try {
+        const { id } = jwt.verify(socket.handshake.auth.token, process.env.JWT_SECRET);
+        const user = await User.findById(id).select('_id');
+        if (!user) return next(new Error('Not authorized'));
+        socket.data.userId = user.id;
+        return next();
+    } catch {
+        return next(new Error('Not authorized'));
+    }
+});
 
-// Socket.io connection
 io.on('connection', (socket) => {
-    console.log(`Socket Connected: ${socket.id}`);
-
-    // Client sends their userId after connecting
-    socket.on('join', (userId) => {
-        userSockets[userId] = socket.id;
-        console.log(`User ${userId} mapped to socket ${socket.id}`);
-    });
-
-    socket.on('disconnect', () => {
-        // Remove disconnected user from map
-        const entry = Object.entries(userSockets).find(([, sid]) => sid === socket.id);
-        if (entry) delete userSockets[entry[0]];
-        console.log(`Socket Disconnected: ${socket.id}`);
-    });
+    socket.join(`user:${socket.data.userId}`);
 });
 
 // Make io available in our routes/controllers

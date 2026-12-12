@@ -67,6 +67,10 @@ export const updateDriver = async (req, res) => {
 
         if (driver) {
             const previousStatus = driver.status;
+            if (req.body.status && req.body.status !== previousStatus &&
+                (previousStatus === 'On Duty' || req.body.status === 'On Duty')) {
+                return res.status(400).json({ message: 'Use the trip workflow to change an On Duty status' });
+            }
 
             driver.name = req.body.name || driver.name;
             driver.licenseExpiryDate = req.body.licenseExpiryDate || driver.licenseExpiryDate;

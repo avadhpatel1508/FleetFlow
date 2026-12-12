@@ -25,7 +25,7 @@ FleetFlow is a comprehensive fleet management system built using the MERN stack 
 
 ## Prerequisites
 Before you begin, ensure you have met the following requirements:
-- **Node.js** (v18 or higher recommended)
+- **Node.js** (v20.19+ or v22.12+)
 - **MongoDB** (Local instance or MongoDB Atlas cluster)
 
 ## Installation and Setup
@@ -69,6 +69,9 @@ MONGO_URI=your_mongodb_connection_string
 JWT_SECRET=your_jwt_secret_key
 JWT_EXPIRE=30d
 
+# Optional private code for registering staff accounts
+STAFF_SIGNUP_CODE=your_private_staff_signup_code
+
 # Nodemailer Email Configuration
 EMAIL_USER=your_email@gmail.com
 EMAIL_PASS=your_email_app_password
@@ -76,6 +79,8 @@ EMAIL_PASS=your_email_app_password
 # Frontend URL for CORS and Email Links
 FRONTEND_URL=http://localhost:5173
 ```
+
+Driver accounts can register directly. Staff registration requires the private `STAFF_SIGNUP_CODE` configured on the backend. Existing staff accounts can continue to sign in.
 
 ### Frontend `.env`
 Create a file named `.env` in the `frontend/` directory and add the following variables:

@@ -1,27 +1,22 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
-import api from '../services/api';
-
-const AuthContext = createContext();
-
-export const useAuth = () => useContext(AuthContext);
+import React, { useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import api, { getStoredUser } from '../services/api';
+import { AuthContext } from './contexts';
 
 export const AuthProvider = ({ children }) => {
-    const [user, setUser] = useState(null);
-    const [loading, setLoading] = useState(true);
+    const [user, setUser] = useState(getStoredUser);
+    const queryClient = useQueryClient();
 
-    useEffect(() => {
-        const storedUser = localStorage.getItem('userInfo');
-        if (storedUser) {
-            setUser(JSON.parse(storedUser));
-        }
-        setLoading(false);
-    }, []);
+    const saveSession = (data) => {
+        queryClient.clear();
+        localStorage.setItem('userInfo', JSON.stringify(data));
+        setUser(data);
+    };
 
     const login = async (email, password) => {
         try {
             const { data } = await api.post('/auth/login', { email, password });
-            localStorage.setItem('userInfo', JSON.stringify(data));
-            setUser(data);
+            saveSession(data);
             return data;
         } catch (error) {
             throw new Error(error.response?.data?.message || 'Login failed');
@@ -30,14 +25,14 @@ export const AuthProvider = ({ children }) => {
 
     const logout = () => {
         localStorage.removeItem('userInfo');
+        queryClient.clear();
         setUser(null);
     };
 
     const register = async (name, email, password, role, extras = {}) => {
         try {
             const { data } = await api.post('/auth/register', { name, email, password, role, ...extras });
-            localStorage.setItem('userInfo', JSON.stringify(data));
-            setUser(data);
+            saveSession(data);
             return data;
         } catch (error) {
             throw new Error(error.response?.data?.message || 'Registration failed');
@@ -45,7 +40,7 @@ export const AuthProvider = ({ children }) => {
     };
 
     return (
-        <AuthContext.Provider value={{ user, login, register, logout, loading }}>
+        <AuthContext.Provider value={{ user, login, register, logout }}>
             {children}
         </AuthContext.Provider>
     );

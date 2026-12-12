@@ -130,9 +130,9 @@ export const getActivityFeed = async (req, res) => {
             ...recentMaintenance.map(m => ({
                 type: 'maintenance',
                 icon: 'wrench',
-                title: `Maintenance: ${m.type}`,
+                title: `Maintenance: ${m.serviceType}`,
                 detail: `${m.vehicleId?.model || 'Vehicle'} • $${m.cost}`,
-                color: m.status === 'Completed' ? 'emerald' : 'amber',
+                color: 'amber',
                 time: m.createdAt
             }))
         ].sort((a, b) => new Date(b.time) - new Date(a.time)).slice(0, 10);

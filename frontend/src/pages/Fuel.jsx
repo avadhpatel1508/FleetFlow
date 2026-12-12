@@ -1,13 +1,16 @@
+import { WorkspaceHeader } from '../components/FleetWorkspace';
 import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../services/api';
-import { motion, AnimatePresence } from 'framer-motion';
-import { Plus, X } from 'lucide-react';
+import { useAuth } from '../context/contexts';
+import { motion as Motion, AnimatePresence } from 'framer-motion';
+import { Plus, X, Droplet } from 'lucide-react';
 import usePageTitle from '../hooks/usePageTitle';
 import TruckLoader from '../components/TruckLoader';
 
 const Fuel = () => {
     const queryClient = useQueryClient();
+    const { user } = useAuth();
     usePageTitle('Fuel & Expenses');
     const [isAddOpen, setIsAddOpen] = useState(false);
     const [errorMsg, setErrorMsg] = useState('');
@@ -34,7 +37,7 @@ const Fuel = () => {
             return data;
         },
         onSuccess: () => {
-            queryClient.invalidateQueries(['fuel']);
+            queryClient.invalidateQueries({ queryKey: ['fuel'] });
             setIsAddOpen(false);
             setErrorMsg('');
         },
@@ -54,24 +57,24 @@ const Fuel = () => {
     };
 
     return (
-        <div className="space-y-6">
-            <div className="flex justify-between items-center">
-                <div>
-                    <h1 className="text-2xl font-bold text-white tracking-tight">Fuel & Expenses Log</h1>
-                    <p className="text-slate-400 mt-1">Track fleet fueling and associated costs</p>
-                </div>
-                <button
-                    onClick={() => setIsAddOpen(true)}
-                    className="flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg transition-colors font-medium"
-                >
-                    <Plus className="w-4 h-4" />
-                    Log Fuel
-                </button>
-            </div>
+        <div className="workspace-view space-y-6">
+            <WorkspaceHeader icon={Droplet} title="Fuel & expenses"
+                description="Review fuel purchases by vehicle, date and cost."
+                facts={[['Fuel entries', isLoading ? '—' : logs.length]]}>
+                {user?.role === 'Fleet Manager' && (
+                    <button
+                        onClick={() => setIsAddOpen(true)}
+                        className="fleet-button btn fleet-button-primary btn--primary"
+                    >
+                        <Plus className="w-4 h-4" />
+                        Log fuel
+                    </button>
+                )}
+            </WorkspaceHeader>
 
             <div className="bg-[var(--bg-panel)] rounded-xl border border-slate-800 flex flex-col">
-                <div className="overflow-x-auto">
-                    <table className="w-full text-left text-sm text-slate-400">
+                <div className="fleet-table-scroll" tabIndex={0} role="region" aria-label="Fuel & expenses table">
+                    <table className="fleet-table w-full text-left text-sm text-slate-400">
                         <thead className="text-xs uppercase bg-slate-800/50 text-slate-300">
                             <tr>
                                 <th className="px-6 py-4">Vehicle</th>
@@ -105,15 +108,18 @@ const Fuel = () => {
             <AnimatePresence>
                 {isAddOpen && (
                     <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-                        <motion.div
+                        <Motion.div
+                            role="dialog"
+                            aria-modal="true"
+                            aria-label="Log fuel expense"
                             initial={{ opacity: 0, scale: 0.95 }}
                             animate={{ opacity: 1, scale: 1 }}
                             exit={{ opacity: 0, scale: 0.95 }}
                             className="bg-[var(--bg-panel)] border border-slate-700 rounded-2xl p-6 w-full max-w-md shadow-2xl"
                         >
                             <div className="flex justify-between items-center mb-6">
-                                <h2 className="text-xl font-bold text-white">Log Fuel Expense</h2>
-                                <button onClick={() => { setIsAddOpen(false); setErrorMsg(''); }} className="text-slate-400 hover:text-white">
+                                <h2 className="text-xl font-bold text-white">Log fuel expense</h2>
+                                <button aria-label="Close dialog" onClick={() => { setIsAddOpen(false); setErrorMsg(''); }} className="fleet-icon-button">
                                     <X className="w-5 h-5" />
                                 </button>
                             </div>
@@ -122,8 +128,8 @@ const Fuel = () => {
 
                             <form onSubmit={handleSubmit} className="space-y-4">
                                 <div>
-                                    <label className="block text-sm font-medium text-slate-300 mb-1">Vehicle</label>
-                                    <select required name="vehicleId" className="w-full px-3 py-2 bg-slate-800/50 border border-slate-700 rounded-lg text-white outline-none focus:ring-2 focus:border-indigo-500">
+                                    <label className="block text-sm font-medium text-slate-300 mb-1" htmlFor="fuel-field-1">Vehicle</label>
+                                    <select id="fuel-field-1" required name="vehicleId" className="w-full px-3 py-2 bg-slate-800/50 border border-slate-700 rounded-lg text-white outline-none focus:ring-2 focus:border-indigo-500">
                                         <option value="">-- Select Vehicle --</option>
                                         {vehicles.map(v => (
                                             <option key={v._id} value={v._id}>{v.model} ({v.licensePlate})</option>
@@ -131,20 +137,20 @@ const Fuel = () => {
                                     </select>
                                 </div>
                                 <div>
-                                    <label className="block text-sm font-medium text-slate-300 mb-1">Total Liters</label>
-                                    <input required name="liters" type="number" step="0.1" min="0" className="w-full px-3 py-2 bg-slate-800/50 border border-slate-700 rounded-lg text-white outline-none focus:ring-2 focus:border-indigo-500" />
+                                    <label className="block text-sm font-medium text-slate-300 mb-1" htmlFor="fuel-field-2">Total Liters</label>
+                                    <input id="fuel-field-2" required name="liters" type="number" step="0.1" min="0" className="w-full px-3 py-2 bg-slate-800/50 border border-slate-700 rounded-lg text-white outline-none focus:ring-2 focus:border-indigo-500" />
                                 </div>
                                 <div>
-                                    <label className="block text-sm font-medium text-slate-300 mb-1">Total Cost ($)</label>
-                                    <input required name="cost" type="number" step="0.01" min="0" className="w-full px-3 py-2 bg-slate-800/50 border border-slate-700 rounded-lg text-white outline-none focus:ring-2 focus:border-indigo-500" />
+                                    <label className="block text-sm font-medium text-slate-300 mb-1" htmlFor="fuel-field-3">Total Cost ($)</label>
+                                    <input id="fuel-field-3" required name="cost" type="number" step="0.01" min="0" className="w-full px-3 py-2 bg-slate-800/50 border border-slate-700 rounded-lg text-white outline-none focus:ring-2 focus:border-indigo-500" />
                                 </div>
 
                                 <div className="mt-6 flex justify-end gap-3 pt-4 border-t border-slate-800">
                                     <button type="button" onClick={() => setIsAddOpen(false)} className="px-4 py-2 text-slate-300 hover:text-white transition-colors font-medium">Cancel</button>
-                                    <button type="submit" disabled={createMutation.isPending} className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg font-medium transition-colors disabled:opacity-50">Save Record</button>
+                                    <button type="submit" disabled={createMutation.isPending} className="fleet-button fleet-button-primary btn btn--primary">Save Record</button>
                                 </div>
                             </form>
-                        </motion.div>
+                        </Motion.div>
                     </div>
                 )}
             </AnimatePresence>

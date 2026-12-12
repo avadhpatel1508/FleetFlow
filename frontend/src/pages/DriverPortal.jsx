@@ -1,9 +1,10 @@
+import { WorkspaceHeader } from '../components/FleetWorkspace';
 import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../services/api';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion as Motion, AnimatePresence } from 'framer-motion';
 import { Truck, CheckCircle, Navigation, Map, Download, FileText } from 'lucide-react';
-import { useAuth } from '../context/AuthContext';
+import { useAuth } from '../context/contexts';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import usePageTitle from '../hooks/usePageTitle';
@@ -44,7 +45,7 @@ const DriverPortal = () => {
             return data;
         },
         onSuccess: () => {
-            queryClient.invalidateQueries(['trips']);
+            queryClient.invalidateQueries({ queryKey: ['trips'] });
             setIsCompleteOpen(null);
             setErrorMsg('');
         },
@@ -104,7 +105,7 @@ const DriverPortal = () => {
         if (!pastTrips.length) return;
 
         const doc = new jsPDF();
-        doc.text(`Trip History Report - ${user?.name || 'Driver'}`, 14, 15);
+        doc.text(`Trip history Report - ${user?.name || 'Driver'}`, 14, 15);
         doc.setFontSize(10);
         doc.text(`Generated on: ${new Date().toLocaleDateString()}`, 14, 22);
 
@@ -136,36 +137,35 @@ const DriverPortal = () => {
     };
 
     return (
-        <div className="space-y-6 max-w-5xl mx-auto">
-            <header className="mb-8">
-                <h1 className="text-2xl font-bold text-white tracking-tight">Driver Portal</h1>
-                <p className="text-slate-400 mt-1">Manage your active jobs and view history</p>
-            </header>
+        <div className="workspace-view space-y-6">
+            <WorkspaceHeader icon={Navigation} title="My trips"
+                description="View assigned jobs, submit final mileage and review trip history."
+                facts={[['Active trips', activeTrips.length], ['Past trips', pastTrips.length]]} />
 
             <section className="space-y-4">
                 <h2 className="text-xl font-semibold text-white flex items-center gap-2">
-                    <Navigation className="w-5 h-5 text-indigo-400" /> Current Assignments
+                    <Navigation className="w-5 h-5 text-indigo-400" /> Current assignments
                 </h2>
 
                 {activeTrips.length === 0 ? (
                     <div className="bg-slate-800/30 border border-slate-700 rounded-xl p-8 text-center text-slate-400 flex flex-col items-center">
                         <Truck className="w-12 h-12 mb-3 opacity-20" />
-                        <p>No active trips assigned. Relax and wait for dispatch.</p>
+                        <p>No active trips assigned.</p>
                     </div>
                 ) : (
-                    <div className="grid gap-4 grid-cols-1 md:grid-cols-2">
+                    <div className="fleet-trip-grid">
                         {activeTrips.map(trip => (
-                            <motion.div
+                            <Motion.div
                                 key={trip._id}
                                 initial={{ opacity: 0, y: 10 }}
                                 animate={{ opacity: 1, y: 0 }}
                                 className="bg-[var(--bg-panel)] rounded-xl border border-indigo-500/30 p-6 shadow-lg shadow-indigo-500/5 relative overflow-hidden"
                             >
                                 <div className="absolute top-0 left-0 w-1 h-full bg-indigo-500" />
-                                <div className="flex justify-between items-start mb-4">
+                                <div className="flex flex-wrap gap-3 justify-between items-start mb-4">
                                     <div>
                                         <h3 className="text-lg font-bold text-white mb-1"><Map className="w-4 h-4 inline mr-1 text-slate-400" /> Trip #{trip._id.substring(trip._id.length - 6).toUpperCase()}</h3>
-                                        <div className="text-sm text-slate-400">Assigned Vehicle: <span className="text-white font-medium">{trip.vehicleId?.model} ({trip.vehicleId?.licensePlate})</span></div>
+                                        <div className="text-sm text-slate-400">{trip.vehicleId?.model} · {trip.vehicleId?.licensePlate}</div>
                                     </div>
                                     <StatusPill status={trip.status} />
                                 </div>
@@ -181,11 +181,11 @@ const DriverPortal = () => {
                                 </div>
                                 <button
                                     onClick={() => setIsCompleteOpen(trip._id)}
-                                    className="w-full flex items-center justify-center gap-2 py-3 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/20 rounded-lg transition-colors font-semibold"
+                                    className="w-full fleet-button fleet-button-primary btn btn--primary"
                                 >
-                                    <CheckCircle className="w-5 h-5" /> Complete Trip
+                                    <CheckCircle className="w-5 h-5" /> Complete trip
                                 </button>
-                            </motion.div>
+                            </Motion.div>
                         ))}
                     </div>
                 )}
@@ -193,7 +193,7 @@ const DriverPortal = () => {
 
             <section className="pt-8">
                 <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-4 gap-4">
-                    <h2 className="text-xl font-semibold text-white">Trip History</h2>
+                    <h2 className="text-xl font-semibold text-white">Trip history</h2>
                     <div className="flex items-center gap-3">
                         <button
                             onClick={exportCSV}
@@ -211,8 +211,8 @@ const DriverPortal = () => {
                         </button>
                     </div>
                 </div>
-                <div className="bg-[var(--bg-panel)] rounded-xl border border-slate-800 overflow-hidden">
-                    <table className="w-full text-left text-sm text-slate-400">
+                <div className="fleet-table-scroll bg-[var(--bg-panel)] rounded-xl border border-slate-800" tabIndex={0} role="region" aria-label="Trip history table">
+                    <table className="fleet-table w-full text-left text-sm text-slate-400">
                         <thead className="text-xs uppercase bg-slate-800/50 text-slate-300">
                             <tr>
                                 <th className="px-6 py-4">ID</th>
@@ -245,7 +245,10 @@ const DriverPortal = () => {
             <AnimatePresence>
                 {isCompleteOpen && (
                     <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-                        <motion.div
+                        <Motion.div
+                            role="dialog"
+                            aria-modal="true"
+                            aria-label="Complete trip"
                             initial={{ opacity: 0, scale: 0.95 }}
                             animate={{ opacity: 1, scale: 1 }}
                             exit={{ opacity: 0, scale: 0.95 }}
@@ -257,8 +260,8 @@ const DriverPortal = () => {
 
                             <form onSubmit={handleComplete} className="space-y-4">
                                 <div>
-                                    <label className="block text-sm font-medium text-slate-300 mb-1">Final Odometer Reading</label>
-                                    <input
+                                    <label className="block text-sm font-medium text-slate-300 mb-1" htmlFor="driverportal-field-1">Final Odometer Reading</label>
+                                    <input id="driverportal-field-1"
                                         required
                                         name="endOdometer"
                                         type="number"
@@ -271,12 +274,12 @@ const DriverPortal = () => {
 
                                 <div className="mt-6 flex justify-end gap-3 pt-4 border-t border-slate-800">
                                     <button type="button" onClick={() => { setIsCompleteOpen(null); setErrorMsg(''); }} className="px-4 py-2 text-slate-300 hover:text-white transition-colors">Cancel</button>
-                                    <button type="submit" disabled={updateStatusMutation.isPending} className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-medium transition-colors disabled:opacity-50">
+                                    <button type="submit" disabled={updateStatusMutation.isPending} className="fleet-button fleet-button-primary btn btn--primary">
                                         {updateStatusMutation.isPending ? 'Saving...' : 'Confirm'}
                                     </button>
                                 </div>
                             </form>
-                        </motion.div>
+                        </Motion.div>
                     </div>
                 )}
             </AnimatePresence>

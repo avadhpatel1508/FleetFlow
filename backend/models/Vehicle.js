@@ -42,7 +42,8 @@ const vehicleSchema = new mongoose.Schema({
         default: true
     }
 }, {
-    timestamps: true
+    timestamps: true,
+    optimisticConcurrency: true
 });
 
 const Vehicle = mongoose.model('Vehicle', vehicleSchema);

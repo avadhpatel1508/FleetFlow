@@ -1,8 +1,9 @@
+import { WorkspaceHeader } from '../components/FleetWorkspace';
 import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../services/api';
-import { motion, AnimatePresence } from 'framer-motion';
-import { Plus, X } from 'lucide-react';
+import { motion as Motion, AnimatePresence } from 'framer-motion';
+import { Plus, X, Wrench } from 'lucide-react';
 import usePageTitle from '../hooks/usePageTitle';
 import TruckLoader from '../components/TruckLoader';
 
@@ -34,8 +35,8 @@ const Maintenance = () => {
             return data;
         },
         onSuccess: () => {
-            queryClient.invalidateQueries(['maintenance']);
-            queryClient.invalidateQueries(['vehicles']); // Since vehicle goes to In Shop
+            queryClient.invalidateQueries({ queryKey: ['maintenance'] });
+            queryClient.invalidateQueries({ queryKey: ['vehicles'] }); // Since vehicle goes to In Shop
             setIsAddOpen(false);
             setErrorMsg('');
         },
@@ -54,24 +55,22 @@ const Maintenance = () => {
     };
 
     return (
-        <div className="space-y-6">
-            <div className="flex justify-between items-center">
-                <div>
-                    <h1 className="text-2xl font-bold text-white tracking-tight">Maintenance Log</h1>
-                    <p className="text-slate-400 mt-1">Track fleet services and expenses</p>
-                </div>
+        <div className="workspace-view space-y-6">
+            <WorkspaceHeader icon={Wrench} title="Maintenance log"
+                description="Track vehicle servicing, workshop status and costs."
+                facts={[['Service records', isLoading ? '—' : logs.length], ['In shop', vehicles.filter(vehicle => vehicle.status === 'In Shop').length]]}>
                 <button
                     onClick={() => setIsAddOpen(true)}
-                    className="flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg transition-colors font-medium"
+                    className="fleet-button btn fleet-button-primary btn--primary"
                 >
                     <Plus className="w-4 h-4" />
-                    Log Service
+                    Log service
                 </button>
-            </div>
+            </WorkspaceHeader>
 
             <div className="bg-[var(--bg-panel)] rounded-xl border border-slate-800 flex flex-col">
-                <div className="overflow-x-auto">
-                    <table className="w-full text-left text-sm text-slate-400">
+                <div className="fleet-table-scroll" tabIndex={0} role="region" aria-label="Maintenance log table">
+                    <table className="fleet-table w-full text-left text-sm text-slate-400">
                         <thead className="text-xs uppercase bg-slate-800/50 text-slate-300">
                             <tr>
                                 <th className="px-6 py-4">Vehicle</th>
@@ -107,15 +106,18 @@ const Maintenance = () => {
             <AnimatePresence>
                 {isAddOpen && (
                     <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-                        <motion.div
+                        <Motion.div
+                            role="dialog"
+                            aria-modal="true"
+                            aria-label="Log maintenance"
                             initial={{ opacity: 0, scale: 0.95 }}
                             animate={{ opacity: 1, scale: 1 }}
                             exit={{ opacity: 0, scale: 0.95 }}
                             className="bg-[var(--bg-panel)] border border-slate-700 rounded-2xl p-6 w-full max-w-md shadow-2xl"
                         >
                             <div className="flex justify-between items-center mb-6">
-                                <h2 className="text-xl font-bold text-white">Log Maintenance</h2>
-                                <button onClick={() => { setIsAddOpen(false); setErrorMsg(''); }} className="text-slate-400 hover:text-white">
+                                <h2 className="text-xl font-bold text-white">Log maintenance</h2>
+                                <button aria-label="Close dialog" onClick={() => { setIsAddOpen(false); setErrorMsg(''); }} className="fleet-icon-button">
                                     <X className="w-5 h-5" />
                                 </button>
                             </div>
@@ -124,34 +126,34 @@ const Maintenance = () => {
 
                             <form onSubmit={handleSubmit} className="space-y-4">
                                 <div>
-                                    <label className="block text-sm font-medium text-slate-300 mb-1">Vehicle</label>
-                                    <select required name="vehicleId" className="w-full px-3 py-2 bg-slate-800/50 border border-slate-700 rounded-lg text-white outline-none focus:ring-2 focus:border-indigo-500">
+                                    <label className="block text-sm font-medium text-slate-300 mb-1" htmlFor="maintenance-field-1">Vehicle</label>
+                                    <select id="maintenance-field-1" required name="vehicleId" className="w-full px-3 py-2 bg-slate-800/50 border border-slate-700 rounded-lg text-white outline-none focus:ring-2 focus:border-indigo-500">
                                         <option value="">-- Select Vehicle --</option>
-                                        {vehicles.filter(v => v.status !== 'On Trip').map(v => (
+                                        {vehicles.filter(v => !['On Trip', 'Retired'].includes(v.status)).map(v => (
                                             <option key={v._id} value={v._id}>{v.model} ({v.licensePlate})</option>
                                         ))}
                                     </select>
                                     <p className="text-xs text-slate-500 mt-1">Vehicle will automatically be marked 'In Shop'</p>
                                 </div>
                                 <div>
-                                    <label className="block text-sm font-medium text-slate-300 mb-1">Service Type</label>
-                                    <input required name="serviceType" type="text" placeholder="e.g., Oil Change, Brake Pad Replacement" className="w-full px-3 py-2 bg-slate-800/50 border border-slate-700 rounded-lg text-white outline-none focus:ring-2 focus:border-indigo-500" />
+                                    <label className="block text-sm font-medium text-slate-300 mb-1" htmlFor="maintenance-field-2">Service Type</label>
+                                    <input id="maintenance-field-2" required name="serviceType" type="text" placeholder="e.g., Oil Change, Brake Pad Replacement" className="w-full px-3 py-2 bg-slate-800/50 border border-slate-700 rounded-lg text-white outline-none focus:ring-2 focus:border-indigo-500" />
                                 </div>
                                 <div>
-                                    <label className="block text-sm font-medium text-slate-300 mb-1">Cost ($)</label>
-                                    <input required name="cost" type="number" step="0.01" min="0" className="w-full px-3 py-2 bg-slate-800/50 border border-slate-700 rounded-lg text-white outline-none focus:ring-2 focus:border-indigo-500" />
+                                    <label className="block text-sm font-medium text-slate-300 mb-1" htmlFor="maintenance-field-3">Cost ($)</label>
+                                    <input id="maintenance-field-3" required name="cost" type="number" step="0.01" min="0" className="w-full px-3 py-2 bg-slate-800/50 border border-slate-700 rounded-lg text-white outline-none focus:ring-2 focus:border-indigo-500" />
                                 </div>
                                 <div>
-                                    <label className="block text-sm font-medium text-slate-300 mb-1">Notes</label>
-                                    <textarea name="notes" rows={3} className="w-full px-3 py-2 bg-slate-800/50 border border-slate-700 rounded-lg text-white outline-none focus:ring-2 focus:border-indigo-500" />
+                                    <label className="block text-sm font-medium text-slate-300 mb-1" htmlFor="maintenance-field-4">Notes</label>
+                                    <textarea id="maintenance-field-4" name="notes" rows={3} className="w-full px-3 py-2 bg-slate-800/50 border border-slate-700 rounded-lg text-white outline-none focus:ring-2 focus:border-indigo-500" />
                                 </div>
 
                                 <div className="mt-6 flex justify-end gap-3 pt-4 border-t border-slate-800">
                                     <button type="button" onClick={() => setIsAddOpen(false)} className="px-4 py-2 text-slate-300 hover:text-white transition-colors font-medium">Cancel</button>
-                                    <button type="submit" disabled={createMutation.isPending} className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg font-medium transition-colors disabled:opacity-50">Save Record</button>
+                                    <button type="submit" disabled={createMutation.isPending} className="fleet-button fleet-button-primary btn btn--primary">Save Record</button>
                                 </div>
                             </form>
-                        </motion.div>
+                        </Motion.div>
                     </div>
                 )}
             </AnimatePresence>

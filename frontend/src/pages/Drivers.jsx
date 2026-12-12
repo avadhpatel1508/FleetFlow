@@ -1,8 +1,10 @@
+import { WorkspaceHeader } from '../components/FleetWorkspace';
 import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../services/api';
-import { motion, AnimatePresence } from 'framer-motion';
-import { Plus, X, Search, AlertCircle, History, Map, CheckCircle, Download, FileText } from 'lucide-react';
+import { useAuth } from '../context/contexts';
+import { motion as Motion, AnimatePresence } from 'framer-motion';
+import { Plus, X, Search, AlertCircle, History, Map, CheckCircle, Download, FileText, Users } from 'lucide-react';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import usePageTitle from '../hooks/usePageTitle';
@@ -23,6 +25,7 @@ const StatusPill = ({ status }) => {
 
 const Drivers = () => {
     const queryClient = useQueryClient();
+    const { user } = useAuth();
     usePageTitle('Driver Registry');
     const [isAddOpen, setIsAddOpen] = useState(false);
     const [historyDriver, setHistoryDriver] = useState(null);
@@ -43,7 +46,7 @@ const Drivers = () => {
             return data;
         },
         onSuccess: () => {
-            queryClient.invalidateQueries(['drivers']);
+            queryClient.invalidateQueries({ queryKey: ['drivers'] });
             setIsAddOpen(false);
             setErrorMsg('');
         },
@@ -57,7 +60,7 @@ const Drivers = () => {
             const { data } = await api.put(`/drivers/${id}`, { status });
             return data;
         },
-        onSuccess: () => queryClient.invalidateQueries(['drivers'])
+        onSuccess: () => queryClient.invalidateQueries({ queryKey: ['drivers'] })
     });
 
     // We fetch history dynamically when the modal opens based on the `historyDriver` state
@@ -156,36 +159,36 @@ const Drivers = () => {
     };
 
     return (
-        <div className="space-y-6">
-            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-                <div>
-                    <h1 className="text-2xl font-bold text-white tracking-tight">Driver Registry</h1>
-                    <p className="text-slate-400 mt-1">Manage personnel, safety scores, and compliance</p>
-                </div>
+        <div className="workspace-view space-y-6">
+            <WorkspaceHeader icon={Users} title="Driver registry"
+                description="Review driver status, vehicle certifications and trip history."
+                facts={[['Drivers', isLoading ? '—' : drivers.length], ['On duty', isLoading ? '—' : drivers.filter(driver => driver.status === 'On Duty').length]]}>
                 <div className="flex items-center gap-3 flex-wrap">
                     <button
                         onClick={exportCSV}
                         disabled={isLoading || drivers.length === 0}
-                        className="flex items-center gap-2 px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg transition-colors text-sm font-medium border border-slate-700 disabled:opacity-50"
+                        className="fleet-button btn fleet-button-secondary btn--secondary"
                     >
                         <Download className="w-4 h-4" /> CSV
                     </button>
                     <button
                         onClick={exportPDF}
                         disabled={isLoading || drivers.length === 0}
-                        className="flex items-center gap-2 px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg transition-colors text-sm font-medium border border-slate-700 disabled:opacity-50"
+                        className="fleet-button btn fleet-button-secondary btn--secondary"
                     >
                         <FileText className="w-4 h-4" /> PDF
                     </button>
-                    <button
-                        onClick={() => setIsAddOpen(true)}
-                        className="flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg transition-colors text-sm font-medium"
-                    >
-                        <Plus className="w-4 h-4" />
-                        Register Driver
-                    </button>
+                    {user?.role === 'Fleet Manager' && (
+                        <button
+                            onClick={() => setIsAddOpen(true)}
+                            className="fleet-button btn fleet-button-primary btn--primary"
+                        >
+                            <Plus className="w-4 h-4" />
+                            Register driver
+                        </button>
+                    )}
                 </div>
-            </div>
+            </WorkspaceHeader>
 
             <div className="bg-[var(--bg-panel)] rounded-xl border border-slate-800 flex flex-col">
                 <div className="p-4 border-b border-slate-800 flex items-center">
@@ -193,7 +196,8 @@ const Drivers = () => {
                         <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
                         <input
                             type="text"
-                            placeholder="Search driver name..."
+                            aria-label="Search driver name"
+                            placeholder="Search driver name"
                             value={search}
                             onChange={(e) => setSearch(e.target.value)}
                             className="w-full pl-9 pr-4 py-2 bg-slate-800/50 border border-slate-700 rounded-lg text-sm text-white focus:ring-2 focus:ring-indigo-500 outline-none"
@@ -201,8 +205,8 @@ const Drivers = () => {
                     </div>
                 </div>
 
-                <div className="overflow-x-auto">
-                    <table className="w-full text-left text-sm text-slate-400">
+                <div className="fleet-table-scroll" tabIndex={0} role="region" aria-label="Driver registry table">
+                    <table className="fleet-table w-full text-left text-sm text-slate-400">
                         <thead className="text-xs uppercase bg-slate-800/50 text-slate-300">
                             <tr>
                                 <th className="px-6 py-4">Name</th>
@@ -274,15 +278,18 @@ const Drivers = () => {
             <AnimatePresence>
                 {isAddOpen && (
                     <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-                        <motion.div
+                        <Motion.div
+                            role="dialog"
+                            aria-modal="true"
+                            aria-label="Register driver"
                             initial={{ opacity: 0, scale: 0.95 }}
                             animate={{ opacity: 1, scale: 1 }}
                             exit={{ opacity: 0, scale: 0.95 }}
                             className="bg-[var(--bg-panel)] border border-slate-700 rounded-2xl p-6 w-full max-w-md shadow-2xl"
                         >
                             <div className="flex justify-between items-center mb-6">
-                                <h2 className="text-xl font-bold text-white">Register Driver</h2>
-                                <button onClick={() => { setIsAddOpen(false); setErrorMsg(''); }} className="text-slate-400 hover:text-white">
+                                <h2 className="text-xl font-bold text-white">Register driver</h2>
+                                <button aria-label="Close dialog" onClick={() => { setIsAddOpen(false); setErrorMsg(''); }} className="fleet-icon-button">
                                     <X className="w-5 h-5" />
                                 </button>
                             </div>
@@ -291,12 +298,12 @@ const Drivers = () => {
 
                             <form onSubmit={handleSubmit} className="space-y-4">
                                 <div>
-                                    <label className="block text-sm font-medium text-slate-300 mb-1">Full Name</label>
-                                    <input required name="name" type="text" className="w-full px-3 py-2 bg-slate-800/50 border border-slate-700 rounded-lg text-white outline-none focus:ring-2 focus:border-indigo-500" />
+                                    <label className="block text-sm font-medium text-slate-300 mb-1" htmlFor="drivers-field-1">Full Name</label>
+                                    <input id="drivers-field-1" required name="name" type="text" className="w-full px-3 py-2 bg-slate-800/50 border border-slate-700 rounded-lg text-white outline-none focus:ring-2 focus:border-indigo-500" />
                                 </div>
                                 <div>
-                                    <label className="block text-sm font-medium text-slate-300 mb-1">License Expiry Date</label>
-                                    <input required name="licenseExpiryDate" type="date" className="w-full px-3 py-2 bg-slate-800/50 border border-slate-700 rounded-lg text-white outline-none focus:ring-2 focus:border-indigo-500" />
+                                    <label className="block text-sm font-medium text-slate-300 mb-1" htmlFor="drivers-field-2">License Expiry Date</label>
+                                    <input id="drivers-field-2" required name="licenseExpiryDate" type="date" className="w-full px-3 py-2 bg-slate-800/50 border border-slate-700 rounded-lg text-white outline-none focus:ring-2 focus:border-indigo-500" />
                                 </div>
                                 <div>
                                     <label className="block text-sm font-medium text-slate-300 mb-2">Allowed Vehicle Types</label>
@@ -318,16 +325,19 @@ const Drivers = () => {
 
                                 <div className="mt-6 flex justify-end gap-3 pt-4 border-t border-slate-800">
                                     <button type="button" onClick={() => setIsAddOpen(false)} className="px-4 py-2 text-slate-300 hover:text-white transition-colors font-medium">Cancel</button>
-                                    <button type="submit" disabled={addMutation.isPending} className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg font-medium transition-colors disabled:opacity-50">Save Driver</button>
+                                    <button type="submit" disabled={addMutation.isPending} className="fleet-button fleet-button-primary btn btn--primary">Save Driver</button>
                                 </div>
                             </form>
-                        </motion.div>
+                        </Motion.div>
                     </div>
                 )}
 
                 {historyDriver && (
                     <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-                        <motion.div
+                        <Motion.div
+                            role="dialog"
+                            aria-modal="true"
+                            aria-label="Trip history"
                             initial={{ opacity: 0, scale: 0.95 }}
                             animate={{ opacity: 1, scale: 1 }}
                             exit={{ opacity: 0, scale: 0.95 }}
@@ -340,7 +350,7 @@ const Drivers = () => {
                                     </h2>
                                     <p className="text-sm text-slate-400 mt-1">Driving record for <span className="text-white font-medium">{historyDriver.name}</span></p>
                                 </div>
-                                <button onClick={() => setHistoryDriver(null)} className="text-slate-400 hover:text-white transition-colors">
+                                <button aria-label="Close dialog" onClick={() => setHistoryDriver(null)} className="fleet-icon-button">
                                     <X className="w-6 h-6" />
                                 </button>
                             </div>
@@ -385,7 +395,7 @@ const Drivers = () => {
                                     ))
                                 )}
                             </div>
-                        </motion.div>
+                        </Motion.div>
                     </div>
                 )}
             </AnimatePresence>

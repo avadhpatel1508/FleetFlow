@@ -36,7 +36,8 @@ const driverSchema = new mongoose.Schema({
         default: true
     }
 }, {
-    timestamps: true
+    timestamps: true,
+    optimisticConcurrency: true
 });
 
 const Driver = mongoose.model('Driver', driverSchema);

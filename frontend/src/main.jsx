@@ -6,6 +6,7 @@ import { AuthProvider } from './context/AuthContext'
 import { SocketProvider } from './context/SocketContext'
 import App from './App.jsx'
 import './index.css'
+import './fleet-workspace.css'
 
 const queryClient = new QueryClient()
 
